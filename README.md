@@ -4,7 +4,7 @@ A learning and portfolio project that demonstrates a merchant payment integratio
 using the **Paystack API in test mode**. It is not an integration with Paga.
 
 ## Status
-Phase 1 complete – project setup verified.
+Phase 2 complete – Express server with health-check endpoint running.
 
 ## Tech stack
 HTML, CSS, vanilla JavaScript · Node.js · Express.js · Axios · dotenv · SQLite · Postman
@@ -13,10 +13,24 @@ HTML, CSS, vanilla JavaScript · Node.js · Express.js · Axios · dotenv · SQL
     backend/        Express API (routes, controllers, server.js)
     frontend/       Customer payment form and merchant dashboard
     .env            Local secrets (never committed)
+    .env.example    Template listing the variables the app needs
 
 ## Running locally
     npm install
+    cp .env.example .env
     npm run dev
+
+Then open http://localhost:3000/api/health
+
+## API endpoints
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | /api/health | Returns service status, timestamp and uptime |
+
+## Configuration
+Variables are read from `.env` (never committed). See `.env.example`.
+- `PORT` – port the server listens on (default 3000)
+- `CORS_ORIGIN` – allowed browser origin (default `*`, restricted later)
 
 ## Security notes
 - The Paystack secret key lives only in `.env` on the backend.
