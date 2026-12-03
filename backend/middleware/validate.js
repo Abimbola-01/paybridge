@@ -1,0 +1,87 @@
+// backend/middleware/validate.js
+// Validation middleware. Each function runs BEFORE the controller. If the input is bad it
+// answers 400 immediately and the controller never runs. If it is good, it stores a cleaned
+// copy in req.validated and calls next().
+//
+// Nothing from the browser is trusted: we re-check everything here on the backend.
+
+import { sendError } from '../utils/apiResponse.js';
+
+// PayBridge's own demo limits (these are OUR choices, not Paystack rules).
+export const MIN_AMOUNT_NGN = 100;
+export const MAX_AMOUNT_NGN = 1_000_000;
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Paystack references: letters, numbers, "-", "." and "=" only. Length limit is ours.
+const REFERENCE_PATTERN = /^[A-Za-z0-9.=-]{1,100}$/;
+
+function rejectWith(res, details) {
+  return sendError(res, {
+    status: 400,
+    code: 'VALIDATION_ERROR',
+    message: 'Request validation failed',
+    details,
+  });
+}
+
+export function validateInitializePayment(req, res, next) {
+  const body = req.body;
+
+  // In Express 5, req.body is undefined when no JSON body was parsed.
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    return rejectWith(res, [
+      { field: 'body', message: 'Send a JSON object with the header Content-Type: application/json' },
+    ]);
+  }
+
+  const errors = [];
+
+  // name
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  if (name.length < 2 || name.length > 100) {
+    errors.push({ field: 'name', message: 'name is required and must be 2 to 100 characters' });
+  }
+
+  // email
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  if (!email || email.length > 254 || !EMAIL_PATTERN.test(email)) {
+    errors.push({ field: 'email', message: 'email is required and must be a valid email address' });
+  }
+
+  // amount: the client sends NAIRA as a number; we convert to KOBO (what Paystack expects).
+  const { amount } = body;
+  let amountKobo;
+  if (typeof amount !== 'number' || !Number.isFinite(amount)) {
+    errors.push({ field: 'amount', message: 'amount is required and must be a number in naira, e.g. 5000 or 1500.50' });
+  } else {
+    amountKobo = Math.round(amount * 100);
+    if (Math.abs(amountKobo - amount * 100) > 1e-6) {
+      errors.push({ field: 'amount', message: 'amount can have at most 2 decimal places' });
+    } else if (amount < MIN_AMOUNT_NGN || amount > MAX_AMOUNT_NGN) {
+      errors.push({
+        field: 'amount',
+        message: `amount must be between ${MIN_AMOUNT_NGN} and ${MAX_AMOUNT_NGN} naira`,
+      });
+    }
+  }
+
+  if (errors.length > 0) return rejectWith(res, errors);
+
+  // Whitelist: only these cleaned fields move forward; any extra fields the client sent are dropped.
+  req.validated = { name, email, amountKobo, currency: 'NGN' };
+  return next();
+}
+
+export function validateReferenceParam(req, res, next) {
+  const { reference } = req.params;
+  if (!REFERENCE_PATTERN.test(reference)) {
+    return rejectWith(res, [
+      {
+        field: 'reference',
+        message: 'reference must be 1 to 100 characters: letters, numbers, hyphen, period or equals sign',
+      },
+    ]);
+  }
+  req.validated = { reference };
+  return next();
+}

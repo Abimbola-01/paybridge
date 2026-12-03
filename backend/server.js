@@ -4,6 +4,9 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import paymentRoutes from './routes/paymentRoutes.js';
+import transactionRoutes from './routes/transactionRoutes.js';
+import { sendSuccess, sendError } from './utils/apiResponse.js';
 
 // 1. Load variables from the .env file into process.env.
 //    This must happen before we read any process.env value below.
@@ -22,26 +25,44 @@ app.use(express.json({ limit: '10kb' }));  // parse JSON request bodies into req
 
 // 4. Routes.
 app.get('/api/health', (req, res) => {
-  res.status(200).json({
-    status: 'ok',
-    service: 'PayBridge API',
-    timestamp: new Date().toISOString(),
-    uptimeSeconds: Math.round(process.uptime()),
+  sendSuccess(res, {
+    message: 'PayBridge API is running',
+    data: {
+      status: 'ok',
+      service: 'PayBridge API',
+      timestamp: new Date().toISOString(),
+      uptimeSeconds: Math.round(process.uptime()),
+    },
   });
 });
 
+app.use('/api/payments', paymentRoutes);          // POST /initialize, GET /verify/:reference
+app.use('/api/transactions', transactionRoutes);  // GET /:reference
+
 // 5. Fallback for any URL that no route matched.
 app.use((req, res) => {
-  res.status(404).json({ error: 'Not found', path: req.originalUrl });
+  sendError(res, {
+    status: 404,
+    code: 'ROUTE_NOT_FOUND',
+    message: `No route for ${req.method} ${req.originalUrl}`,
+  });
 });
 
 // 6. Central error handler. Express recognises it by its FOUR parameters.
 app.use((err, req, res, next) => {
-  const status = err.status || 500;
-  console.error(`[error] ${req.method} ${req.originalUrl} -> ${status}: ${err.message}`);
-  res.status(status).json({
-    error: status === 500 ? 'Internal server error' : err.message,
-  });
+  if (res.headersSent) return next(err);
+
+  // Errors thrown by express.json() when the body is not valid JSON or is too big.
+  if (err.type === 'entity.parse.failed') {
+    return sendError(res, { status: 400, code: 'INVALID_JSON', message: 'Request body is not valid JSON' });
+  }
+  if (err.type === 'entity.too.large') {
+    return sendError(res, { status: 413, code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large' });
+  }
+
+  // Anything else is unexpected: log the details privately, tell the client very little.
+  console.error(`[error] ${req.method} ${req.originalUrl}: ${err.stack || err.message}`);
+  return sendError(res, { status: 500, code: 'INTERNAL_ERROR', message: 'Internal server error' });
 });
 
 // 7. Start listening.

@@ -4,7 +4,7 @@ A learning and portfolio project that demonstrates a merchant payment integratio
 using the **Paystack API in test mode**. It is not an integration with Paga.
 
 ## Status
-Phase 2 complete – Express server with health-check endpoint running.
+Phase 3 complete – REST route/controller structure with validation (payment endpoints are placeholders).
 
 ## Tech stack
 HTML, CSS, vanilla JavaScript · Node.js · Express.js · Axios · dotenv · SQLite · Postman
@@ -23,9 +23,16 @@ HTML, CSS, vanilla JavaScript · Node.js · Express.js · Axios · dotenv · SQL
 Then open http://localhost:3000/api/health
 
 ## API endpoints
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | /api/health | Returns service status, timestamp and uptime |
+| Method | Path                            | Description                          | Status            |
+| ------ | ------------------------------- | ------------------------------------ | ----------------- |
+| GET    | /api/health                     | Service status, timestamp and uptime | Working           |
+| POST   | /api/payments/initialize        | Validate name, email, amount (naira) | Placeholder (501) |
+| GET    | /api/payments/verify/:reference | Verify a payment with Paystack       | Placeholder (501) |
+| GET    | /api/transactions/:reference    | Read a stored transaction            | Placeholder (501) |
+
+## Response format
+Success: `{ "success": true, "message": "...", "data": { } }`
+Error: `{ "success": false, "error": { "code": "...", "message": "...", "details": [ ] } }`
 
 ## Configuration
 Variables are read from `.env` (never committed). See `.env.example`.
