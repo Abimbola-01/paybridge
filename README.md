@@ -4,7 +4,7 @@ A learning and portfolio project that demonstrates a merchant payment integratio
 using the **Paystack API in test mode**. It is not an integration with Paga.
 
 ## Status
-Phase 1 – project setup in progress.
+Phase 1 complete – project setup verified.
 
 ## Tech stack
 HTML, CSS, vanilla JavaScript · Node.js · Express.js · Axios · dotenv · SQLite · Postman
