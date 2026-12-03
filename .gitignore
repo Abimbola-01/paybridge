@@ -1,3 +1,9 @@
 node_modules/
 .env
+.env.*
+!.env.example
 .DS_Store
+*.db
+*.sqlite
+*.log
+npm-debug.log*
