@@ -1,0 +1,40 @@
+// backend/middleware/errorHandler.js
+// The last two middleware in the chain: "no route matched" and "something went wrong".
+
+import { sendError } from '../utils/apiResponse.js';
+import { PaystackError } from '../services/paystackService.js';
+import { redact } from '../utils/redact.js';
+
+export function notFoundHandler(req, res) {
+  sendError(res, {
+    status: 404,
+    code: 'ROUTE_NOT_FOUND',
+    message: `No route for ${req.method} ${req.originalUrl}`,
+  });
+}
+
+// Express recognises an error handler by its FOUR parameters.
+export function errorHandler(err, req, res, next) {
+  if (res.headersSent) return next(err);
+
+  // Errors thrown by express.json() when the body is not valid JSON or is too big.
+  if (err.type === 'entity.parse.failed') {
+    return sendError(res, { status: 400, code: 'INVALID_JSON', message: 'Request body is not valid JSON' });
+  }
+  if (err.type === 'entity.too.large') {
+    return sendError(res, { status: 413, code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large' });
+  }
+
+  // Problems talking to Paystack: log the detail privately, tell the customer very little.
+  if (err instanceof PaystackError) {
+    const parts = [`[paystack:${err.kind}] ${req.method} ${req.originalUrl} -> ${err.message}`];
+    if (err.paystackMessage) parts.push(`Paystack said: ${err.paystackMessage}`);
+    if (err.nextStep) parts.push(`Next step: ${err.nextStep}`);
+    console.error(redact(parts.join(' | ')));
+    return sendError(res, { status: err.clientStatus, code: 'PAYMENT_PROVIDER_ERROR', message: err.publicMessage });
+  }
+
+  // Anything else is unexpected. redact() is a safety net so a key can never reach the log.
+  console.error(redact(`[error] ${req.method} ${req.originalUrl}: ${err.stack || err.message}`));
+  return sendError(res, { status: 500, code: 'INTERNAL_ERROR', message: 'Internal server error' });
+}

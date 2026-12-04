@@ -4,7 +4,7 @@ A learning and portfolio project that demonstrates a merchant payment integratio
 using the **Paystack API in test mode**. It is not an integration with Paga.
 
 ## Status
-Phase 4 complete – customer payment form (frontend) built and connected to the backend.
+Phase 5 complete – secure Paystack connection (test mode) established.
 
 ## Tech stack
 HTML, CSS, vanilla JavaScript · Node.js · Express.js · Axios · dotenv · SQLite · Postman
@@ -39,6 +39,8 @@ Error: `{ "success": false, "error": { "code": "...", "message": "...", "details
 Variables are read from `.env` (never committed). See `.env.example`.
 - `PORT` – port the server listens on (default 3000)
 - `CORS_ORIGIN` – allowed browser origin (default `*`, restricted later)
+- PAYSTACK_SECRET_KEY
+- Paystack TEST secret key (sk_test_...), backend only, never committed
 
 ## Security notes
 - The Paystack secret key lives only in `.env` on the backend.
