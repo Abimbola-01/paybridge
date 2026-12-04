@@ -4,7 +4,7 @@ A learning and portfolio project that demonstrates a merchant payment integratio
 using the **Paystack API in test mode**. It is not an integration with Paga.
 
 ## Status
-Phase 3 complete – REST route/controller structure with validation (payment endpoints are placeholders).
+Phase 4 complete – customer payment form (frontend) built and connected to the backend.
 
 ## Tech stack
 HTML, CSS, vanilla JavaScript · Node.js · Express.js · Axios · dotenv · SQLite · Postman
@@ -14,13 +14,14 @@ HTML, CSS, vanilla JavaScript · Node.js · Express.js · Axios · dotenv · SQL
     frontend/       Customer payment form and merchant dashboard
     .env            Local secrets (never committed)
     .env.example    Template listing the variables the app needs
+    frontend/index.html, css/styles.css, js/app.js   Customer payment form    
 
 ## Running locally
     npm install
     cp .env.example .env
     npm run dev
 
-Then open http://localhost:3000/api/health
+Then open http://localhost:3000 for the payment form, or http://localhost:3000/api/health for the API health check.
 
 ## API endpoints
 | Method | Path                            | Description                          | Status            |

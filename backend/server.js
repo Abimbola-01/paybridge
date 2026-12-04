@@ -4,6 +4,7 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import path from 'node:path';                                  // NEW in Phase 4
 import paymentRoutes from './routes/paymentRoutes.js';
 import transactionRoutes from './routes/transactionRoutes.js';
 import { sendSuccess, sendError } from './utils/apiResponse.js';
@@ -17,6 +18,7 @@ const app = express();
 // 2. Configuration. Environment variables always arrive as strings.
 const PORT = Number(process.env.PORT) || 3000;
 const CORS_ORIGIN = process.env.CORS_ORIGIN || '*'; // tightened in Phase 11
+const FRONTEND_DIR = path.join(import.meta.dirname, '..', 'frontend'); // NEW: the folder holding index.html
 
 // 3. Middleware. Order matters: requests pass through these top to bottom.
 app.disable('x-powered-by');               // don't advertise "Express" in response headers
@@ -39,7 +41,11 @@ app.get('/api/health', (req, res) => {
 app.use('/api/payments', paymentRoutes);          // POST /initialize, GET /verify/:reference
 app.use('/api/transactions', transactionRoutes);  // GET /:reference
 
-// 5. Fallback for any URL that no route matched.
+// 5. NEW: Serve the frontend (index.html, css/, js/) from the same server, so the page and the API
+//    share one origin. API routes above take priority; this only answers file requests.
+app.use(express.static(FRONTEND_DIR));
+
+// 6. Fallback for any URL that nothing matched.
 app.use((req, res) => {
   sendError(res, {
     status: 404,
@@ -48,7 +54,7 @@ app.use((req, res) => {
   });
 });
 
-// 6. Central error handler. Express recognises it by its FOUR parameters.
+// 7. Central error handler. Express recognises it by its FOUR parameters.
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
 
@@ -65,7 +71,7 @@ app.use((err, req, res, next) => {
   return sendError(res, { status: 500, code: 'INTERNAL_ERROR', message: 'Internal server error' });
 });
 
-// 7. Start listening.
+// 8. Start listening.
 //    In Express 5 the callback also receives an error if the server could not start
 //    (for example when the port is already in use), so we check for it first.
 app.listen(PORT, (err) => {
