@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PayBridge – Back from checkout</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+
+<body>
+  <main class="page">
+    <header class="brand">
+      <span class="logo" aria-hidden="true">PB</span>
+      <div>
+        <h1>PayBridge</h1>
+        <p class="tagline">Merchant payment demo · Paystack test mode</p>
+      </div>
+    </header>
+
+    <section class="card" aria-labelledby="done-title">
+      <h2 id="done-title">You&rsquo;re back from checkout</h2>
+      <p class="badge badge--pending" id="status-badge">Awaiting confirmation</p>
+      <div class="alert alert--info" role="status">
+        Paystack sent you back to PayBridge. That only tells us you left the checkout page, not whether the
+        payment worked. We have not confirmed this payment yet. Confirmation by our server is built in the next phase.
+      </div>
+      <p class="hint">Payment reference</p>
+      <p class="reference-box"><code id="reference">checking&hellip;</code></p>
+      <p class="hint">Keep this reference. It identifies your payment attempt.</p>
+      <p><a class="link" href="/">Make another payment</a></p>
+    </section>
+
+    <footer class="footer">Test mode · Built as a learning project</footer>
+  </main>
+  <script src="/js/complete.js" defer></script>
+</body>
+
+</html>

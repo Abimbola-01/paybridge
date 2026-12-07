@@ -4,8 +4,7 @@ A learning and portfolio project that demonstrates a merchant payment integratio
 using the **Paystack API in test mode**. It is not an integration with Paga.
 
 ## Status
-Phase 6 complete – customers can start a Paystack test payment and are redirected to hosted checkout.
-Payment verification (Phase 7) is not built yet, so a payment is not yet confirmed by the server.
+Phase 7 complete – hosted checkout with callback and cancel return pages. Payments are not yet verified by the server.
 
 ## Tech stack
 HTML, CSS, vanilla JavaScript · Node.js · Express.js · Axios · dotenv · SQLite (planned) · Postman

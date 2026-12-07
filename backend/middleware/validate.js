@@ -12,6 +12,7 @@ export const MIN_AMOUNT_NGN = 100;
 export const MAX_AMOUNT_NGN = 1_000_000;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 // Paystack references: letters, numbers, "-", "." and "=" only. Length limit is ours.
 const REFERENCE_PATTERN = /^[A-Za-z0-9.=-]{1,100}$/;
 
@@ -83,5 +84,21 @@ export function validateReferenceParam(req, res, next) {
     ]);
   }
   req.validated = { reference };
+  return next();
+}
+
+// Reads the optional "Idempotency-Key" header (used to make retries and double-clicks safe).
+export function readIdempotencyKey(req, res, next) {
+  const raw = req.get('Idempotency-Key');
+  if (raw === undefined) {
+    req.idempotencyKey = null;
+    return next();
+  }
+  if (!IDEMPOTENCY_KEY_PATTERN.test(raw)) {
+    return rejectWith(res, [
+      { field: 'Idempotency-Key', message: 'Idempotency-Key must be 8 to 64 characters: letters, numbers, hyphen or underscore' },
+    ]);
+  }
+  req.idempotencyKey = raw;
   return next();
 }

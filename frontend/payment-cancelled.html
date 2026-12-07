@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PayBridge – Checkout cancelled</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+
+<body>
+  <main class="page">
+    <header class="brand">
+      <span class="logo" aria-hidden="true">PB</span>
+      <div>
+        <h1>PayBridge</h1>
+        <p class="tagline">Merchant payment demo · Paystack test mode</p>
+      </div>
+    </header>
+
+    <section class="card" aria-labelledby="cancel-title">
+      <h2 id="cancel-title">Checkout cancelled</h2>
+      <p class="badge badge--neutral" id="status-badge">Cancelled</p>
+      <div class="alert alert--neutral" role="status">
+        You left Paystack&rsquo;s checkout without completing the payment. PayBridge has not recorded a payment
+        for this reference. If you think you were charged, keep the reference below and contact the merchant.
+      </div>
+      <p class="hint">Payment reference</p>
+      <p class="reference-box"><code id="reference">checking&hellip;</code></p>
+      <p><a class="link" href="/">Start a new payment</a></p>
+    </section>
+
+    <footer class="footer">Test mode · Built as a learning project</footer>
+  </main>
+  <script src="/js/complete.js" defer></script>
+</body>
+
+</html>

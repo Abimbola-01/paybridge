@@ -4,6 +4,7 @@
 import { sendError } from '../utils/apiResponse.js';
 import { PaystackError } from '../services/paystackService.js';
 import { redact } from '../utils/redact.js';
+import { IdempotencyConflictError } from '../utils/idempotencyStore.js';
 
 export function notFoundHandler(req, res) {
   sendError(res, {
@@ -23,6 +24,11 @@ export function errorHandler(err, req, res, next) {
   }
   if (err.type === 'entity.too.large') {
     return sendError(res, { status: 413, code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large' });
+  }
+
+  // The same Idempotency-Key was reused for a different payment.
+  if (err instanceof IdempotencyConflictError) {
+    return sendError(res, { status: 422, code: 'IDEMPOTENCY_CONFLICT', message: err.message });
   }
 
   // Problems talking to Paystack: log the detail privately, tell the customer very little.

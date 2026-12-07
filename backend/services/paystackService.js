@@ -39,6 +39,17 @@ export class PaystackError extends Error {
   }
 }
 
+// A checkout link must be a real https Paystack address. We refuse anything else, so a tampered
+// or unexpected response can never send a customer to some other website.
+export function isPaystackCheckoutUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && (url.hostname === 'paystack.com' || url.hostname.endsWith('.paystack.com'));
+  } catch {
+    return false;
+  }
+}
+
 function errorFromResponse(status, body) {
   const isObject = body !== null && typeof body === 'object';
   const details = {
@@ -110,14 +121,45 @@ export function createPaystackClient({ baseUrl, secretKey, timeoutMs = 15000, al
     return { reachable: true, authenticated: true };
   }
 
-  return { request, checkConnection };
+  // Official endpoint: POST /transaction/initialize
+  // Required: email, amount (in kobo, whole number). Optional used here: currency, reference,
+  // callback_url, metadata (a JSON object sent as a STRING, as Paystack's docs specify).
+  async function initializeTransaction({ email, amountKobo, currency = 'NGN', reference, callbackUrl, metadata }) {
+    if (!Number.isInteger(amountKobo) || amountKobo <= 0) {
+      throw new TypeError('amountKobo must be a positive whole number');   // a bug in OUR code, not a Paystack problem
+    }
+    const body = { email, amount: String(amountKobo), currency, reference };
+    if (callbackUrl) body.callback_url = callbackUrl;
+    if (metadata) body.metadata = JSON.stringify(metadata);
+
+    const result = await request({ method: 'POST', url: '/transaction/initialize', data: body });
+
+    // Never trust a "success" blindly: check the fields we are about to act on.
+    const data = result.data || {};
+    if (
+      typeof data.authorization_url !== 'string' ||
+      !isPaystackCheckoutUrl(data.authorization_url) ||
+      data.reference !== reference
+    ) {
+      throw new PaystackError('unexpected', 'Paystack returned an unexpected initialisation response.', { statusCode: 200 });
+    }
+    return { authorizationUrl: data.authorization_url, accessCode: data.access_code, reference: data.reference };
+  }
+
+  return { request, checkConnection, initializeTransaction };
 }
 
 // The ready-to-use client for the app, built lazily from .env.
 let defaultClient;
 export function getPaystackService() {
+  if (defaultClient) return defaultClient;
   const problem = getPaystackConfigProblem();
   if (problem) throw new PaystackError('config', problem);
   defaultClient ??= createPaystackClient(config.paystack);
   return defaultClient;
+}
+
+// TEST-ONLY: lets automated tests swap in a client that talks to a fake Paystack server.
+export function useClientForTesting(client) {
+  defaultClient = client;
 }

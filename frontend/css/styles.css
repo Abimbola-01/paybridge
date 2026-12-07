@@ -287,3 +287,52 @@ input:disabled {
     padding: 28px;
   }
 }
+
+input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 1000px var(--card) inset;
+  -webkit-text-fill-color: var(--text);
+}
+
+/* Used by payment-complete.html */
+.reference-box {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  font-size: .95rem;
+}
+
+.link {
+  color: var(--focus);
+  font-weight: 600;
+}
+
+
+/* Status badges on the return pages */
+.badge {
+  display: inline-block;
+  margin: 0 0 14px;
+  padding: 4px 12px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: .8rem;
+  font-weight: 700;
+}
+
+.badge--pending {
+  color: var(--info);
+  background: var(--info-bg);
+  border-color: var(--info);
+}
+
+.badge--neutral {
+  color: var(--muted);
+  border-color: var(--border);
+}
+
+.alert--neutral {
+  color: var(--text);
+  background: transparent;
+  border-color: var(--border);
+}

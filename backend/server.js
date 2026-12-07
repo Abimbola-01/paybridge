@@ -8,6 +8,7 @@ import { config, getPaystackConfigProblem } from './config/env.js'; // loads .en
 import paymentRoutes from './routes/paymentRoutes.js';
 import transactionRoutes from './routes/transactionRoutes.js';
 import { sendSuccess } from './utils/apiResponse.js';
+import { getCallbackUrl } from './utils/checkoutUrls.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
@@ -62,4 +63,5 @@ app.listen(PORT, (err) => {
   console.log(`Health check:           http://localhost:${PORT}/api/health`);
   const problem = getPaystackConfigProblem();     // never prints the key itself
   console.log(problem ? `Paystack:               NOT READY - ${problem}` : 'Paystack:               test secret key configured');
+  console.log(`Checkout returns to:    ${getCallbackUrl()}  (cancel page: ${config.appBaseUrl}/payment-cancelled.html)`);
 });

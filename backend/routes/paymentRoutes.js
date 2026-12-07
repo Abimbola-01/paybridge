@@ -3,12 +3,12 @@
 // This router is mounted at /api/payments in server.js.
 
 import { Router } from 'express';
-import { validateInitializePayment, validateReferenceParam } from '../middleware/validate.js';
+import { validateInitializePayment, validateReferenceParam, readIdempotencyKey } from '../middleware/validate.js';
 import { initializePayment, verifyPayment } from '../controllers/paymentController.js';
 
 const router = Router();
 
-router.post('/initialize', validateInitializePayment, initializePayment);
+router.post('/initialize', readIdempotencyKey, validateInitializePayment, initializePayment);
 router.get('/verify/:reference', validateReferenceParam, verifyPayment);
 
 export default router;

@@ -1,6 +1,7 @@
 // frontend/js/app.js
 // Runs in the customer's BROWSER. It must never contain secrets: anyone can read this file.
-// Job: validate the form for convenience, send it to our backend, and show the result.
+// Job: validate the form for convenience, ask our backend to start a payment, and send the
+// customer to Paystack's hosted checkout page.
 // The backend re-validates everything, because browser code can always be bypassed.
 
 (() => {
@@ -30,7 +31,25 @@
 
   let isSubmitting = false;
 
+  // One key per "payment attempt". Retrying the SAME details re-uses it, so the backend can recognise
+  // a duplicate and return the same checkout. Changing any field starts a new attempt (new key).
+  function newIdempotencyKey() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+    return `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+  }
+  let idempotencyKey = newIdempotencyKey();
+
   // ---------- helpers ----------
+
+  // Only ever navigate to a real https Paystack address (defence in depth: the backend checks too).
+  function isSafeCheckoutUrl(value) {
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && (url.hostname === 'paystack.com' || url.hostname.endsWith('.paystack.com'));
+    } catch (e) {
+      return false;
+    }
+  }
 
   function formatNaira(value) {
     return new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' }).format(value);
@@ -106,11 +125,18 @@
 
   // ---------- talking to the backend ----------
 
-  function handleResponse(httpStatus, payload, sentValue) {
-    // 1. The server itself says it worked. (Phase 5 and 6 will turn this into a Paystack redirect.)
+  // Returns true only when the browser is being sent to Paystack's checkout page.
+  function handleResponse(httpStatus, payload) {
+    // 1. The server created a checkout link: send the customer to Paystack's hosted page.
     if (payload && payload.success === true) {
-      showStatus('success', payload.message || 'Payment request accepted.');
-      return;
+      const checkoutUrl = payload.data && payload.data.authorizationUrl;
+      if (isSafeCheckoutUrl(checkoutUrl)) {
+        showStatus('success', 'Taking you to Paystack\u2019s secure checkout\u2026');
+        window.location.assign(checkoutUrl);
+        return true;
+      }
+      showStatus('error', 'We could not start the checkout. Please try again.');
+      return false;
     }
 
     const error = payload && payload.error;
@@ -121,37 +147,36 @@
         if (inputs[d.field]) setFieldError(d.field, d.message);
       });
       showStatus('error', 'Please fix the highlighted fields and try again.');
-      return;
+      return false;
     }
 
-    // 3. Honest placeholder: backend reachable, input valid, payments not built yet.
-    if (httpStatus === 501 && error && error.code === 'NOT_IMPLEMENTED') {
-      showStatus(
-        'info',
-        `Connected to the PayBridge backend and your details passed validation (${formatNaira(sentValue.amount)}). ` +
-        'Payment processing is not built yet, so no payment was made.'
-      );
-      return;
+    // 3. Same details sent under a key that was used for different details (should not happen from this form).
+    if (httpStatus === 422 && error && error.code === 'IDEMPOTENCY_CONFLICT') {
+      idempotencyKey = newIdempotencyKey();
+      showStatus('error', 'Something went out of sync. Please press Pay Now again.');
+      return false;
     }
 
-    // 4. Anything else.
+    // 4. Payment provider or server problems (the server already wrote a customer-safe message).
     const detail = error && error.message ? error.message : `Unexpected response (HTTP ${httpStatus}).`;
-    showStatus('error', `Something went wrong. ${detail}`);
+    showStatus('error', `We could not start your payment. ${detail}`);
+    return false;
   }
 
   async function submitPayment(value) {
+    let redirecting = false;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
       const response = await fetch(API_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify(value),         // amount goes as a NUMBER in naira; the backend converts to kobo
         signal: controller.signal,
       });
       let payload = null;
       try { payload = await response.json(); } catch (e) { /* body was not JSON */ }
-      handleResponse(response.status, payload, value);
+      redirecting = handleResponse(response.status, payload);
     } catch (err) {
       if (err.name === 'AbortError') {
         showStatus('error', 'The request took too long. Please try again.');
@@ -161,6 +186,7 @@
     } finally {
       clearTimeout(timer);
     }
+    return redirecting;
   }
 
   // ---------- events ----------
@@ -187,15 +213,28 @@
     }
 
     setLoading(true);
+    let redirecting = false;
     try {
-      await submitPayment(value);
+      redirecting = await submitPayment(value);
     } finally {
-      setLoading(false);
+      if (!redirecting) setLoading(false);   // while redirecting, stay disabled so nobody double-submits
     }
   });
 
   // Clear a field's error as soon as the user starts correcting it.
   Object.keys(inputs).forEach((field) => {
-    inputs[field].addEventListener('input', () => setFieldError(field, ''));
+    inputs[field].addEventListener('input', () => {
+      setFieldError(field, '');
+      idempotencyKey = newIdempotencyKey();   // changed details = a new payment attempt
+    });
+  });
+
+  // If the customer presses Back from Paystack, the browser may restore this page frozen mid-redirect.
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) {
+      setLoading(false);
+      clearStatus();
+      idempotencyKey = newIdempotencyKey();
+    }
   });
 })();

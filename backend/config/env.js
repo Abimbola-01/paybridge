@@ -13,6 +13,25 @@ import path from 'node:path';
 // `PAYSTACK_SECRET_KEY=... npm run check:paystack` takes priority over the .env file.
 dotenv.config({ path: path.join(import.meta.dirname, '..', '..', '.env'), quiet: true });
 
+const port = Number(process.env.PORT) || 3000;
+
+// Where customers' browsers can reach THIS app. Paystack redirects them back here after checkout.
+// Locally that is http://localhost:<port>. When deployed, set APP_BASE_URL to your real https address.
+function readAppBaseUrl() {
+  const raw = (process.env.APP_BASE_URL || '').trim();
+  if (!raw) return `http://localhost:${port}`;
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error('APP_BASE_URL must be a full URL such as http://localhost:3000');
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error('APP_BASE_URL must start with http:// or https://');
+  }
+  return url.origin;   // keep only scheme + host + port
+}
+
 const paystack = {
   baseUrl: 'https://api.paystack.co',   // same URL for test and live; the KEY decides the mode
   timeoutMs: 15000,
@@ -26,7 +45,8 @@ Object.defineProperty(paystack, 'secretKey', {
 });
 
 export const config = Object.freeze({
-  port: Number(process.env.PORT) || 3000,
+  port,
+  appBaseUrl: readAppBaseUrl(),
   corsOrigin: process.env.CORS_ORIGIN || '*', // tightened in Phase 11
   paystack: Object.freeze(paystack),
 });
