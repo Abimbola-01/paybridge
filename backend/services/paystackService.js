@@ -146,7 +146,26 @@ export function createPaystackClient({ baseUrl, secretKey, timeoutMs = 15000, al
     return { authorizationUrl: data.authorization_url, accessCode: data.access_code, reference: data.reference };
   }
 
-  return { request, checkConnection, initializeTransaction };
+  // Official endpoint: GET /transaction/verify/:reference
+  // IMPORTANT (from Paystack's docs): the top-level "status" only says whether the API CALL worked.
+  // The payment outcome is in data.status. We return only the fields verification needs.
+  async function verifyTransaction(reference) {
+    const result = await request({ method: 'GET', url: `/transaction/verify/${encodeURIComponent(reference)}` });
+    const data = result.data;
+    if (!data || typeof data !== 'object' || typeof data.status !== 'string') {
+      throw new PaystackError('unexpected', 'Paystack returned an unexpected verification response.', { statusCode: 200 });
+    }
+    return {
+      status: data.status,                       // success, failed, abandoned, ongoing, pending, processing, queued, reversed
+      reference: data.reference,
+      amount: data.amount,                       // smallest currency unit (kobo)
+      currency: data.currency,
+      paidAt: data.paid_at || null,
+      gatewayResponse: data.gateway_response || null,
+    };
+  }
+
+  return { request, checkConnection, initializeTransaction, verifyTransaction };
 }
 
 // The ready-to-use client for the app, built lazily from .env.

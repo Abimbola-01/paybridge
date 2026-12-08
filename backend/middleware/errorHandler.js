@@ -5,6 +5,7 @@ import { sendError } from '../utils/apiResponse.js';
 import { PaystackError } from '../services/paystackService.js';
 import { redact } from '../utils/redact.js';
 import { IdempotencyConflictError } from '../utils/idempotencyStore.js';
+import { UnknownReferenceError, TransactionMismatchError } from '../services/verificationService.js';
 
 export function notFoundHandler(req, res) {
   sendError(res, {
@@ -29,6 +30,22 @@ export function errorHandler(err, req, res, next) {
   // The same Idempotency-Key was reused for a different payment.
   if (err instanceof IdempotencyConflictError) {
     return sendError(res, { status: 422, code: 'IDEMPOTENCY_CONFLICT', message: err.message });
+  }
+
+  // Verification: we have never heard of this reference.
+  if (err instanceof UnknownReferenceError) {
+    return sendError(res, { status: 404, code: 'UNKNOWN_REFERENCE', message: 'No payment with this reference was found.' });
+  }
+
+  // Verification: Paystack's details disagree with what we expected. Log the facts, tell the client only which FIELDS differ.
+  if (err instanceof TransactionMismatchError) {
+    console.error(redact(`[verify:mismatch] ${err.message}`));
+    return sendError(res, {
+      status: 409,
+      code: 'TRANSACTION_MISMATCH',
+      message: 'The payment details did not match what was expected, so the payment was not accepted.',
+      details: { fields: err.fields },
+    });
   }
 
   // Problems talking to Paystack: log the detail privately, tell the customer very little.

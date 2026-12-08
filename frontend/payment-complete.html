@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PayBridge – Back from checkout</title>
+  <title>PayBridge – Payment status</title>
   <link rel="stylesheet" href="/css/styles.css">
 </head>
 
@@ -20,20 +20,27 @@
 
     <section class="card" aria-labelledby="done-title">
       <h2 id="done-title">You&rsquo;re back from checkout</h2>
-      <p class="badge badge--pending" id="status-badge">Awaiting confirmation</p>
-      <div class="alert alert--info" role="status">
-        Paystack sent you back to PayBridge. That only tells us you left the checkout page, not whether the
-        payment worked. We have not confirmed this payment yet. Confirmation by our server is built in the next phase.
+
+      <!-- Everything below the heading is filled in by verify.js from the SERVER's answer. -->
+      <p class="badge badge--pending" id="status-badge">Checking&hellip;</p>
+      <div class="alert alert--info" id="result" role="status" aria-live="polite">
+        Checking your payment with Paystack. Nothing is confirmed yet.
       </div>
+      <noscript>
+        <div class="alert alert--info">JavaScript is needed to check your payment. Your payment has not been confirmed.
+        </div>
+      </noscript>
+      <button class="btn btn--secondary" id="retry-btn" type="button" hidden>Check again</button>
+
       <p class="hint">Payment reference</p>
       <p class="reference-box"><code id="reference">checking&hellip;</code></p>
-      <p class="hint">Keep this reference. It identifies your payment attempt.</p>
       <p><a class="link" href="/">Make another payment</a></p>
     </section>
 
     <footer class="footer">Test mode · Built as a learning project</footer>
   </main>
   <script src="/js/complete.js" defer></script>
+  <script src="/js/verify.js" defer></script>
 </body>
 
 </html>

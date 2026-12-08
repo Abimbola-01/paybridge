@@ -1,13 +1,15 @@
 // backend/controllers/paymentController.js
 // Controllers hold the LOGIC for a route.
 //   initializePayment: real (Phase 6): asks Paystack for a hosted checkout link.
-//   verifyPayment:     still a placeholder until payment verification is built.
+//   verifyPayment:     real (Phase 8): asks Paystack from the server and checks status, amount, currency, reference.
 
 import { getPaystackService } from '../services/paystackService.js';
 import { generateReference } from '../utils/reference.js';
 import { getCallbackUrl, getCancelUrl } from '../utils/checkoutUrls.js';
 import { runOnce } from '../utils/idempotencyStore.js';
-import { sendSuccess, sendError } from '../utils/apiResponse.js';
+import { sendSuccess } from '../utils/apiResponse.js';
+import { recordInitialized } from '../services/transactionStore.js';
+import { verifyByReference } from '../services/verificationService.js';
 
 // POST /api/payments/initialize
 // By the time this runs, validateInitializePayment has already cleaned the input into req.validated.
@@ -16,9 +18,9 @@ export async function initializePayment(req, res) {
   const paystack = getPaystackService();   // throws a safe "config" error if the key is missing
 
   // The real work: make a new unique reference and ask Paystack for a checkout link.
-  const createCheckout = () => {
+  const createCheckout = async () => {
     const reference = generateReference();
-    return paystack.initializeTransaction({
+    const checkout = await paystack.initializeTransaction({
       email,
       amountKobo,
       currency,
@@ -30,6 +32,9 @@ export async function initializePayment(req, res) {
         cancel_action: getCancelUrl(reference),   // where Paystack sends them if they CANCEL (per Paystack's redirect guide)
       },
     });
+    // Remember what WE asked Paystack to charge. Verification later compares Paystack's answer with this.
+    recordInitialized({ reference: checkout.reference, amountKobo: amountKobo + 100, currency });
+    return checkout;
   };
 
   // With an Idempotency-Key, a double-click or retry returns the SAME checkout instead of making a second one.
@@ -46,12 +51,33 @@ export async function initializePayment(req, res) {
   });
 }
 
+// What the customer-facing message says for each verification outcome.
+const OUTCOME_MESSAGES = {
+  verified: 'Payment verified with Paystack.',
+  failed: 'Paystack reports that this payment failed.',
+  abandoned: 'The payment was not completed.',
+  pending: 'The payment is still being processed. Check again shortly.',
+  reversed: 'This payment was reversed.',
+  unknown: 'Paystack returned a status PayBridge does not recognise, so the payment is not confirmed.',
+};
+
 // GET /api/payments/verify/:reference
-export function verifyPayment(req, res) {
-  return sendError(res, {
-    status: 501,
-    code: 'NOT_IMPLEMENTED',
-    message: 'Payment verification is not implemented yet. It will ask Paystack directly in a later phase.',
-    details: { validatedInput: req.validated },
+// The ONLY thing taken from the request is the reference. Query strings, bodies and headers cannot
+// influence the result: the answer comes from Paystack, checked against our own record.
+export async function verifyPayment(req, res) {
+  const { reference } = req.validated;
+  const result = await verifyByReference(reference);   // throws for unknown references, mismatches, API problems
+
+  return sendSuccess(res, {
+    status: 200,
+    message: OUTCOME_MESSAGES[result.outcome],
+    data: {
+      reference: result.reference,
+      verified: result.verified,          // true ONLY when Paystack says "success" AND everything matched
+      outcome: result.outcome,            // verified | failed | abandoned | pending | reversed | unknown
+      amount: result.amountKobo / 100,    // naira
+      currency: result.currency,
+      paidAt: result.paidAt,
+    },
   });
 }

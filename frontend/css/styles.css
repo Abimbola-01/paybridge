@@ -336,3 +336,27 @@ input:-webkit-autofill {
   background: transparent;
   border-color: var(--border);
 }
+
+
+.badge--success {
+  color: var(--success);
+  background: var(--success-bg);
+  border-color: var(--success);
+}
+
+.badge--error {
+  color: var(--error);
+  background: var(--error-bg);
+  border-color: var(--error);
+}
+
+.btn--secondary {
+  margin: 0 0 14px;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.btn--secondary:hover:not(:disabled) {
+  background: var(--bg);
+}
