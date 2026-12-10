@@ -360,3 +360,8 @@ input:-webkit-autofill {
 .btn--secondary:hover:not(:disabled) {
   background: var(--bg);
 }
+
+/* The "hidden" attribute must always win. Without this, rules like .btn { display: flex } override it. */
+[hidden] {
+  display: none !important;
+}

@@ -33,7 +33,7 @@ export async function initializePayment(req, res) {
       },
     });
     // Remember what WE asked Paystack to charge. Verification later compares Paystack's answer with this.
-    recordInitialized({ reference: checkout.reference, amountKobo: amountKobo + 100, currency });
+    recordInitialized({ reference: checkout.reference, amountKobo, currency });
     return checkout;
   };
 

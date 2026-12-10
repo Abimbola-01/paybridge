@@ -23,6 +23,7 @@ export function recordInitialized({ reference, amountKobo, currency }) {
     createdAt: new Date().toISOString(),
     lastCheckedAt: null,
     paidAt: null,
+    paidVia: null,                   // "verify" or "webhook": which path first confirmed the payment
     flag: null,                      // set to "mismatch" when Paystack's details disagreed with ours
   });
 }
@@ -33,13 +34,17 @@ export function get(reference) {
   return record ? { ...record } : null;
 }
 
-export function markPaid(reference, paidAt) {
+// Marks a payment as paid. IDEMPOTENT: calling it again changes nothing.
+// Returns true only the FIRST time (the state really changed), false if it was already paid or unknown.
+export function markPaid(reference, paidAt, via = 'verify') {
   const record = records.get(reference);
-  if (!record) return;
+  if (!record || record.status === 'paid') return false;
   record.status = 'paid';
   record.paidAt = paidAt || new Date().toISOString();
+  record.paidVia = via;
   record.lastCheckedAt = new Date().toISOString();
   record.flag = null;
+  return true;
 }
 
 export function markChecked(reference, status) {

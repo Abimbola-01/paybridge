@@ -4,11 +4,12 @@
 
 import { config } from '../config/env.js';
 
-const KEY_PATTERN = /\b(?:sk|pk|rk)_(?:test|live)_[A-Za-z0-9]+/g;
+const KEY_PATTERN = /\b(?:(?:sk|pk|rk)_(?:test|live)_|whsec_)[A-Za-z0-9]+/g;
 
 export function redact(text) {
   let out = String(text ?? '');
-  const key = config.paystack.secretKey;
-  if (key) out = out.split(key).join('[REDACTED]');
+  for (const secret of [config.paystack.secretKey, config.paystack.webhookSecret]) {
+    if (secret) out = out.split(secret).join('[REDACTED]');
+  }
   return out.replace(KEY_PATTERN, '[REDACTED]');
 }

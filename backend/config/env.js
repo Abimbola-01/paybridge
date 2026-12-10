@@ -44,6 +44,13 @@ Object.defineProperty(paystack, 'secretKey', {
   enumerable: false,
 });
 
+// Optional Paystack WEBHOOK SIGNING secret (starts with whsec_). Generated on the Paystack dashboard.
+// Also hidden from console.log and JSON.stringify.
+Object.defineProperty(paystack, 'webhookSecret', {
+  value: (process.env.PAYSTACK_WEBHOOK_SECRET || '').trim(),
+  enumerable: false,
+});
+
 export const config = Object.freeze({
   port,
   appBaseUrl: readAppBaseUrl(),
@@ -60,4 +67,22 @@ export function getPaystackConfigProblem() {
   if (key.startsWith('pk_')) return 'That looks like a PUBLIC key (pk_...). The backend needs the SECRET test key (sk_test_...).';
   if (!key.startsWith('sk_test_')) return 'PAYSTACK_SECRET_KEY must be a Paystack test secret key starting with sk_test_.';
   return null;
+}
+
+// Which webhook signature check can PayBridge perform with the current settings?
+//   signing_secret : PAYSTACK_WEBHOOK_SECRET (whsec_...) is set -> verify the newer Paystack-Signature header ONLY.
+//   legacy         : no signing secret, but a valid test secret key -> verify the deprecated X-Paystack-Signature header.
+//   none           : nothing usable -> the webhook endpoint refuses everything (it never accepts unverified events).
+export function getWebhookConfig() {
+  const signingSecret = config.paystack.webhookSecret;
+  if (signingSecret) {
+    if (!signingSecret.startsWith('whsec_')) {
+      return { mode: 'none', problem: 'PAYSTACK_WEBHOOK_SECRET must start with whsec_ (the Webhook signing secret from the Paystack dashboard).' };
+    }
+    return { mode: 'signing_secret', problem: null };
+  }
+  if (getPaystackConfigProblem()) {
+    return { mode: 'none', problem: 'Set PAYSTACK_WEBHOOK_SECRET (recommended) or a valid PAYSTACK_SECRET_KEY so webhooks can be verified.' };
+  }
+  return { mode: 'legacy', problem: null };
 }

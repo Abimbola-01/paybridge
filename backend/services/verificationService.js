@@ -7,6 +7,8 @@
 //   3. Check data.status. Only "success" can mean paid.
 //   4. For "success", check that the reference, currency and amount match what WE expected.
 //   5. Only then record the payment as paid.
+//
+// The webhook handler uses the SAME comparison (evaluateTransaction), so the two paths cannot disagree.
 
 import { getPaystackService } from './paystackService.js';
 import * as store from './transactionStore.js';
@@ -55,21 +57,11 @@ function toResult(reference, outcome) {
   };
 }
 
-export async function verifyByReference(reference) {
-  // 1. Only references WE created can be verified. Nothing is sent to Paystack for anything else.
-  const record = store.get(reference);
-  if (!record) throw new UnknownReferenceError(reference);
-
-  // Already confirmed earlier: answer from our record (a success is final for this demo).
-  if (record.status === 'paid') return toResult(reference, 'verified');
-
-  // 2. Ask Paystack, from the server, using the secret key.
-  const paystack = getPaystackService();
-  const tx = await paystack.verifyTransaction(reference);   // throws a safe PaystackError on API problems
-
+// The comparison used by BOTH the verify endpoint and the webhook handler.
+// `tx` is { status, reference, amount, currency } as reported by Paystack.
+// Returns the outcome plus the NAMES of any fields that disagree with our record.
+export function evaluateTransaction(record, tx) {
   const outcome = STATUS_TO_OUTCOME[tx.status] || 'unknown';
-
-  // 3 and 4. Compare Paystack's answer with OUR record.
   const mismatches = [];
   if (tx.reference !== record.reference) mismatches.push('reference');
   if (outcome === 'verified') {
@@ -77,6 +69,23 @@ export async function verifyByReference(reference) {
     const paidKobo = Number(tx.amount);
     if (!Number.isInteger(paidKobo) || paidKobo !== record.amountKobo) mismatches.push('amount');
   }
+  return { outcome, mismatches };
+}
+
+export async function verifyByReference(reference) {
+  // 1. Only references WE created can be verified. Nothing is sent to Paystack for anything else.
+  const record = store.get(reference);
+  if (!record) throw new UnknownReferenceError(reference);
+
+  // Already confirmed earlier (by this endpoint or by a webhook): answer from our record.
+  if (record.status === 'paid') return toResult(reference, 'verified');
+
+  // 2. Ask Paystack, from the server, using the secret key.
+  const paystack = getPaystackService();
+  const tx = await paystack.verifyTransaction(reference);   // throws a safe PaystackError on API problems
+
+  // 3 and 4. Compare Paystack's answer with OUR record.
+  const { outcome, mismatches } = evaluateTransaction(record, tx);
   if (mismatches.length > 0) {
     store.flag(reference, 'mismatch');
     throw new TransactionMismatchError(reference, mismatches);
@@ -84,7 +93,7 @@ export async function verifyByReference(reference) {
 
   // 5. Record the result.
   if (outcome === 'verified') {
-    store.markPaid(reference, tx.paidAt);
+    store.markPaid(reference, tx.paidAt, 'verify');
   } else {
     store.markChecked(reference, outcome);
   }

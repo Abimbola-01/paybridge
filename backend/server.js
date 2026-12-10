@@ -4,9 +4,10 @@
 import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
-import { config, getPaystackConfigProblem } from './config/env.js'; // loads .env; keep it ahead of our other imports
+import { config, getPaystackConfigProblem, getWebhookConfig } from './config/env.js'; // loads .env; keep it ahead of our other imports
 import paymentRoutes from './routes/paymentRoutes.js';
 import transactionRoutes from './routes/transactionRoutes.js';
+import webhookRoutes from './routes/webhookRoutes.js';
 import { sendSuccess } from './utils/apiResponse.js';
 import { getCallbackUrl } from './utils/checkoutUrls.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
@@ -19,6 +20,11 @@ const FRONTEND_DIR = path.join(import.meta.dirname, '..', 'frontend'); // the fo
 
 // 2. Middleware. Order matters: requests pass through these top to bottom.
 app.disable('x-powered-by');                      // don't advertise "Express" in response headers
+
+// Webhooks need the RAW request body to check Paystack's signature, so this route is registered
+// BEFORE express.json() (which would consume the body). It is server-to-server, so no CORS either.
+app.use('/api/webhooks', webhookRoutes);
+
 app.use(cors({ origin: config.corsOrigin }));     // let a browser on another origin call this API
 app.use(express.json({ limit: '10kb' }));         // parse JSON request bodies into req.body
 
@@ -63,5 +69,9 @@ app.listen(PORT, (err) => {
   console.log(`Health check:           http://localhost:${PORT}/api/health`);
   const problem = getPaystackConfigProblem();     // never prints the key itself
   console.log(problem ? `Paystack:               NOT READY - ${problem}` : 'Paystack:               test secret key configured');
+  const webhook = getWebhookConfig();
+  console.log(webhook.mode === 'signing_secret' ? 'Webhooks:               verifying Paystack-Signature (signing secret)'
+    : webhook.mode === 'legacy' ? 'Webhooks:               verifying X-Paystack-Signature (deprecated: add PAYSTACK_WEBHOOK_SECRET)'
+      : `Webhooks:               NOT READY - ${webhook.problem}`);
   console.log(`Checkout returns to:    ${getCallbackUrl()}  (cancel page: ${config.appBaseUrl}/payment-cancelled.html)`);
 });
