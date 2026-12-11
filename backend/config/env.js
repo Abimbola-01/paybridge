@@ -60,12 +60,20 @@ Object.defineProperty(paystack, 'webhookSecret', {
   enumerable: false,
 });
 
+// Password for the merchant dashboard's data (GET /api/dashboard). Hidden from console.log like the keys.
+const dashboard = {};
+Object.defineProperty(dashboard, 'password', {
+  value: (process.env.DASHBOARD_PASSWORD || '').trim(),
+  enumerable: false,
+});
+
 export const config = Object.freeze({
   port,
   appBaseUrl: readAppBaseUrl(),
   corsOrigin: process.env.CORS_ORIGIN || '*', // tightened in Phase 11
   databasePath: readDatabasePath(),
   paystack: Object.freeze(paystack),
+  dashboard: Object.freeze(dashboard),
 });
 
 // Returns null when the Paystack setup is fine, otherwise a human-readable problem.

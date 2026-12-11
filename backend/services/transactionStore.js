@@ -12,6 +12,24 @@ import { config } from '../config/env.js';
 const db = openDatabase();
 const now = () => new Date().toISOString();
 
+// How database statuses are grouped on the dashboard. Written once so that the totals and the
+// table can never disagree. This is fixed text of ours: nothing from a user is ever joined into it.
+const CATEGORY = `CASE status
+  WHEN 'paid' THEN 'successful'
+  WHEN 'failed' THEN 'failed'
+  WHEN 'abandoned' THEN 'not_completed'
+  WHEN 'reversed' THEN 'not_completed'
+  ELSE 'pending' END`;     // initialized, pending, unknown
+
+// :category is 'all' or one group. :search is '' or text to look for.
+// instr() looks for plain text, so % and _ have no special meaning (unlike LIKE).
+const FILTER = `
+  WHERE (:category = 'all' OR ${CATEGORY} = :category)
+    AND (:search = ''
+      OR instr(lower(reference), lower(:search)) > 0
+      OR instr(lower(coalesce(customer_name, '')), lower(:search)) > 0
+      OR instr(lower(coalesce(customer_email, '')), lower(:search)) > 0)`;
+
 const sql = {
   insert: db.prepare(`
     INSERT INTO transactions
@@ -32,6 +50,16 @@ const sql = {
   flag: db.prepare(`
     UPDATE transactions SET flag = ?, last_checked_at = ?, updated_at = ?
     WHERE reference = ? AND status <> 'paid'`),
+  summary: db.prepare(`
+    SELECT ${CATEGORY} AS category, COUNT(*) AS count, SUM(amount_kobo) AS amount_kobo
+    FROM transactions GROUP BY category`),
+  countMatching: db.prepare(`SELECT COUNT(*) AS count FROM transactions ${FILTER}`),
+  listMatching: db.prepare(`
+    SELECT reference, customer_name, customer_email, amount_kobo, currency, status, flag,
+           created_at, paid_at, ${CATEGORY} AS category
+    FROM transactions ${FILTER}
+    ORDER BY created_at DESC, rowid DESC
+    LIMIT :limit`),
 };
 
 // Database columns use snake_case; the rest of the app uses camelCase.
@@ -91,6 +119,39 @@ export function markChecked(reference, status) {
 export function flag(reference, reason) {
   const time = now();
   sql.flag.run(reason, time, time, reference);
+}
+
+// ---------- Read-only queries for the merchant dashboard ----------
+
+// Totals across ALL transactions (search and filters do not change them). Money stays in kobo.
+export function getSummary() {
+  const summary = { total: 0, successful: 0, pending: 0, failed: 0, notCompleted: 0, successfulValueKobo: 0 };
+  for (const row of sql.summary.all()) {
+    const key = row.category === 'not_completed' ? 'notCompleted' : row.category;
+    summary[key] = row.count;
+    summary.total += row.count;
+    if (row.category === 'successful') summary.successfulValueKobo = row.amount_kobo;
+  }
+  return summary;
+}
+
+// The newest matching transactions. Only the fields the dashboard shows are selected:
+// the idempotency key and checkout link never leave the server.
+export function findTransactions({ category = 'all', search = '', limit = 100 } = {}) {
+  const matching = sql.countMatching.get({ category, search }).count;
+  const transactions = sql.listMatching.all({ category, search, limit }).map((row) => ({
+    reference: row.reference,
+    name: row.customer_name,
+    email: row.customer_email,
+    amountKobo: row.amount_kobo,
+    currency: row.currency,
+    status: row.status,
+    category: row.category,
+    flag: row.flag,
+    createdAt: row.created_at,
+    paidAt: row.paid_at,
+  }));
+  return { matching, transactions };
 }
 
 // TEST-ONLY helpers. They refuse to run against a real database file.

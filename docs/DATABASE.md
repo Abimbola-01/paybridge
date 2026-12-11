@@ -31,3 +31,4 @@ A paid row is never changed again.
 - A reversal after `paid` is not recorded.
 - `GET /api/transactions/:reference` is not implemented (it would need access control).
 - Deployment needs a persistent disk, or the database file is lost on redeploy.
+- The dashboard (`GET /api/dashboard`) reads this table behind a password. Totals are computed in SQL, in kobo.

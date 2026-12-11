@@ -102,3 +102,21 @@ export function readIdempotencyKey(req, res, next) {
   req.idempotencyKey = raw;
   return next();
 }
+
+export const DASHBOARD_FILTERS = ['all', 'successful', 'pending', 'failed', 'not_completed'];
+
+// Query string for GET /api/dashboard, for example ?status=failed&search=ada
+// A repeated parameter (?search=a&search=b) arrives as an array, so we check the TYPE too.
+export function validateDashboardQuery(req, res, next) {
+  const { status = 'all', search = '' } = req.query;
+  const errors = [];
+  if (typeof status !== 'string' || !DASHBOARD_FILTERS.includes(status)) {
+    errors.push({ field: 'status', message: `status must be one of: ${DASHBOARD_FILTERS.join(', ')}` });
+  }
+  if (typeof search !== 'string' || search.length > 100) {
+    errors.push({ field: 'search', message: 'search must be text of at most 100 characters' });
+  }
+  if (errors.length > 0) return rejectWith(res, errors);
+  req.validated = { category: status, search: search.trim() };
+  return next();
+}

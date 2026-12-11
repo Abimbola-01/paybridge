@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>PayBridge – Merchant dashboard</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/dashboard.css">
+</head>
+
+<body>
+  <main class="dash">
+    <header class="brand">
+      <span class="logo" aria-hidden="true">PB</span>
+      <div>
+        <h1>Merchant dashboard</h1>
+        <p class="tagline">PayBridge demo, Paystack test mode. No real money.</p>
+      </div>
+    </header>
+
+    <div id="message" class="alert" role="status" aria-live="polite" hidden></div>
+
+    <form id="login" class="card login">
+      <label for="password">Dashboard password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button class="btn" type="submit">Open dashboard</button>
+    </form>
+
+    <div id="content" hidden>
+      <section class="takings" aria-labelledby="value-label">
+        <h2 id="value-label">Successful payments, total value</h2>
+        <p id="value" class="takings__value"></p>
+        <p id="updated" class="help"></p>
+      </section>
+
+      <!-- Each count is also the filter for the table below. -->
+      <div id="filters" class="counts" role="group" aria-label="Filter by status">
+        <button type="button" class="count" data-filter="all" aria-pressed="true">All <strong data-count="total"></strong></button>
+        <button type="button" class="count" data-filter="successful" aria-pressed="false">Successful <strong data-count="successful"></strong></button>
+        <button type="button" class="count" data-filter="pending" aria-pressed="false">Pending <strong data-count="pending"></strong></button>
+        <button type="button" class="count" data-filter="failed" aria-pressed="false">Failed <strong data-count="failed"></strong></button>
+        <button type="button" class="count" data-filter="not_completed" aria-pressed="false">Not completed <strong data-count="notCompleted"></strong></button>
+      </div>
+
+      <div class="toolbar">
+        <div class="toolbar__search">
+          <label for="search">Search by name, email or reference</label>
+          <input id="search" type="search" maxlength="100" autocomplete="off">
+        </div>
+        <button id="refresh" type="button" class="btn btn--secondary">Refresh</button>
+      </div>
+
+      <p id="showing" class="help"></p>
+      <p id="empty" class="card empty" hidden></p>
+
+      <table id="table" class="table">
+        <caption class="sr-only">Transactions, newest first</caption>
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col">Customer</th>
+            <th scope="col">Reference</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="num">Amount</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+
+    <p class="footer"><a class="link" href="/">Back to the payment form</a></p>
+  </main>
+
+  <script src="/js/dashboard.js" defer></script>
+</body>
+
+</html>

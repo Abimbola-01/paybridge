@@ -8,6 +8,7 @@ import { config, getPaystackConfigProblem, getWebhookConfig } from './config/env
 import paymentRoutes from './routes/paymentRoutes.js';
 import transactionRoutes from './routes/transactionRoutes.js';
 import webhookRoutes from './routes/webhookRoutes.js';
+import dashboardRoutes from './routes/dashboardRoutes.js';
 import { sendSuccess } from './utils/apiResponse.js';
 import { getCallbackUrl } from './utils/checkoutUrls.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
@@ -24,6 +25,10 @@ app.disable('x-powered-by');                      // don't advertise "Express" i
 // Webhooks need the RAW request body to check Paystack's signature, so this route is registered
 // BEFORE express.json() (which would consume the body). It is server-to-server, so no CORS either.
 app.use('/api/webhooks', webhookRoutes);
+
+// The dashboard holds customer data. It is registered BEFORE cors(), so pages on other websites
+// are not allowed to read it. Our own dashboard.html is on the same origin and needs no CORS.
+app.use('/api/dashboard', dashboardRoutes);      // GET / (password required)
 
 app.use(cors({ origin: config.corsOrigin }));     // let a browser on another origin call this API
 app.use(express.json({ limit: '10kb' }));         // parse JSON request bodies into req.body
@@ -73,5 +78,7 @@ app.listen(PORT, (err) => {
   console.log(webhook.mode === 'signing_secret' ? 'Webhooks:               verifying Paystack-Signature (signing secret)'
     : webhook.mode === 'legacy' ? 'Webhooks:               verifying X-Paystack-Signature (deprecated: add PAYSTACK_WEBHOOK_SECRET)'
       : `Webhooks:               NOT READY - ${webhook.problem}`);
+  console.log(`Dashboard:              http://localhost:${PORT}/dashboard.html`
+    + (config.dashboard.password.length >= 12 ? '' : '  (NOT READY - set DASHBOARD_PASSWORD, 12+ characters)'));
   console.log(`Checkout returns to:    ${getCallbackUrl()}  (cancel page: ${config.appBaseUrl}/payment-cancelled.html)`);
 });

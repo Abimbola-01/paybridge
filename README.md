@@ -9,32 +9,24 @@ payments through a payment provider's API. It uses the **Paystack API in test mo
 
 ## Status
 
-**Phase 7 complete** – customers can start a Paystack test payment, are redirected to Paystack's hosted
-checkout, and return to PayBridge after finishing or cancelling.
-
-**Payments are not yet verified by the server.** A return from Paystack does not prove that a payment
-succeeded, so PayBridge's return pages say "not confirmed". Server-side verification is the next major step.
+**Phase 11 (merchant dashboard) built.** Customers can pay with Paystack test mode, the server verifies
+payments (directly and by signed webhook), transactions are stored in SQLite, and merchants can see them.
 
 ### What works today
-- Customer payment form (name, email, amount in naira) with client-side and server-side validation
-- Secure, test-mode-only connection to Paystack (`npm run check:paystack`)
-- Payment initialisation: unique reference, amount converted to kobo, hosted checkout URL returned
-- Redirect to Paystack checkout; return pages for finished and cancelled checkouts
-- Duplicate-request protection with an `Idempotency-Key` header
-- Safe error handling: customers see generic messages, the server log keeps the detail, secrets never appear
+- Customer payment form with client-side and server-side validation
+- Payment initialisation, hosted checkout and duplicate-request protection
+- Server-side verification and signature-checked webhooks
+- SQLite transaction storage
+- Password-protected merchant dashboard: totals, successful value, search and status filter
 
 ### Not built yet
-- Server-side payment verification (`GET /api/payments/verify/:reference` is a placeholder)
-- Webhook handling and signature verification
-- Database storage of transactions (`GET /api/transactions/:reference` is a placeholder)
-- Merchant dashboard and payment statistics
 - Security hardening (restricted CORS, rate limiting, security headers)
 - Postman collection, deployment, final QA
 
 ## Tech stack
 
 HTML, CSS and vanilla JavaScript (frontend) · Node.js and Express 5 (backend) · Axios (HTTP client) ·
-dotenv (configuration) · Paystack API, test mode · SQLite (planned) · Postman (planned) · Git and GitHub
+dotenv (configuration) · Paystack API, test mode · SQLite · Postman (planned) · Git and GitHub
 
 ## How it works
 
@@ -132,6 +124,7 @@ Settings come from `.env` (see `.env.example`).
 | `PORT`                | No       | Port the server listens on (default `3000`).                                                                                                |
 | `APP_BASE_URL`        | No       | Public address of this app, used for the checkout return pages. Default `http://localhost:<PORT>`. Set to your https address when deployed. |
 | `CORS_ORIGIN`         | No       | Allowed browser origin (default `*`; will be restricted later).                                                                             |
+| `DASHBOARD_PASSWORD` | For the dashboard | At least 12 characters. Without it the dashboard refuses all requests. |
 
 ## API
 
@@ -145,6 +138,8 @@ All responses are JSON in one of two shapes:
 | Method | Path                              | Description                                                                                                  | Status            |
 | ------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------- |
 | GET    | `/api/health`                     | Service status, timestamp and uptime                                                                         | Working           |
+| GET    | `/api/dashboard?status=&search=`  | Totals and the newest 100 transactions. Needs `Authorization: Bearer <DASHBOARD_PASSWORD>` | Working |
+| GET    | `/dashboard.html`                 | Merchant dashboard page | Working |
 | POST   | `/api/payments/initialize`        | Validates the customer's details, creates a Paystack transaction, returns `reference` and `authorizationUrl` | Working           |
 | GET    | `/api/payments/verify/:reference` | Verify a payment with Paystack                                                                               | Placeholder (501) |
 | GET    | `/api/transactions/:reference`    | Read a stored transaction                                                                                    | Placeholder (501) |
@@ -196,6 +191,20 @@ The ₦100 to ₦1,000,000 range is PayBridge's own demo limit, not a Paystack r
 | 501           | `NOT_IMPLEMENTED`        | Endpoint is a placeholder                                                                            |
 | 502, 503, 504 | `PAYMENT_PROVIDER_ERROR` | Paystack could not be reached or had a problem (customer sees a generic message; details are logged) |
 | 500           | `INTERNAL_ERROR`         | Unexpected server error                                                                              |
+
+## Merchant dashboard
+
+Set `DASHBOARD_PASSWORD` in `.env`, restart, and open http://localhost:3000/dashboard.html.
+
+| Dashboard group | Stored statuses                  |
+| --------------- | -------------------------------- |
+| Successful      | `paid`                           |
+| Pending         | `initialized`, `pending`, `unknown` |
+| Failed          | `failed`                         |
+| Not completed   | `abandoned`, `reversed`          |
+
+Figures are PayBridge's own records, not a live query to Paystack. A checkout the customer closed stays
+Pending until it is verified or a webhook arrives. The password has no attempt limit yet.
 
 ## Checkout journeys
 
