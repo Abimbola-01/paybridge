@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test \"backend/tests/*.test.js\"",
+    "test": "DATABASE_PATH=:memory: node --test \"backend/tests/*.test.js\"",
     "webhook:simulate": "node backend/scripts/simulateWebhook.js",
     "start": "node backend/server.js",
     "dev": "node --watch backend/server.js",

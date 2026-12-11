@@ -6,9 +6,14 @@
 import { getPaystackService } from '../services/paystackService.js';
 import { generateReference } from '../utils/reference.js';
 import { getCallbackUrl, getCancelUrl } from '../utils/checkoutUrls.js';
-import { runOnce } from '../utils/idempotencyStore.js';
+import { runOnce, IdempotencyConflictError } from '../utils/idempotencyStore.js';
 import { sendSuccess } from '../utils/apiResponse.js';
-import { recordInitialized } from '../services/transactionStore.js';
+import {
+  recordInitialized,
+  saveCheckoutUrl,
+  findByIdempotencyKey,
+  releaseIdempotencyKey,
+} from '../services/transactionStore.js';
 import { verifyByReference } from '../services/verificationService.js';
 
 // POST /api/payments/initialize
@@ -19,7 +24,28 @@ export async function initializePayment(req, res) {
 
   // The real work: make a new unique reference and ask Paystack for a checkout link.
   const createCheckout = async () => {
+    const { idempotencyKey } = req;
+
+    // The in-memory idempotency store forgets on restart, so also check the database.
+    if (idempotencyKey) {
+      const saved = findByIdempotencyKey(idempotencyKey);
+      if (saved) {
+        const samePayment = saved.name === name && saved.email === email
+          && saved.amountKobo === amountKobo && saved.currency === currency;
+        if (!samePayment) throw new IdempotencyConflictError();
+        if (saved.authorizationUrl) {
+          return { reference: saved.reference, authorizationUrl: saved.authorizationUrl };
+        }
+        releaseIdempotencyKey(idempotencyKey);   // the earlier attempt never got a checkout link: try again
+      }
+    }
+
     const reference = generateReference();
+    // Save BEFORE calling Paystack. If the database is broken we stop here, so there is never
+    // a checkout that PayBridge has no record of.
+    // This is also what verification later compares Paystack's answer with.
+    recordInitialized({ reference, amountKobo, currency, name, email, idempotencyKey });
+
     const checkout = await paystack.initializeTransaction({
       email,
       amountKobo,
@@ -32,8 +58,7 @@ export async function initializePayment(req, res) {
         cancel_action: getCancelUrl(reference),   // where Paystack sends them if they CANCEL (per Paystack's redirect guide)
       },
     });
-    // Remember what WE asked Paystack to charge. Verification later compares Paystack's answer with this.
-    recordInitialized({ reference: checkout.reference, amountKobo, currency });
+    saveCheckoutUrl(checkout.reference, checkout.authorizationUrl);
     return checkout;
   };
 

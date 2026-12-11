@@ -32,6 +32,15 @@ function readAppBaseUrl() {
   return url.origin;   // keep only scheme + host + port
 }
 
+// Where the SQLite database file lives. DATABASE_PATH is optional; the tests set it to ":memory:"
+// (a temporary database in RAM) so they can never touch your real records.
+function readDatabasePath() {
+  const raw = (process.env.DATABASE_PATH || '').trim();
+  if (raw === ':memory:') return raw;
+  const projectRoot = path.join(import.meta.dirname, '..', '..');
+  return path.resolve(projectRoot, raw || 'backend/data/paybridge.db');
+}
+
 const paystack = {
   baseUrl: 'https://api.paystack.co',   // same URL for test and live; the KEY decides the mode
   timeoutMs: 15000,
@@ -55,6 +64,7 @@ export const config = Object.freeze({
   port,
   appBaseUrl: readAppBaseUrl(),
   corsOrigin: process.env.CORS_ORIGIN || '*', // tightened in Phase 11
+  databasePath: readDatabasePath(),
   paystack: Object.freeze(paystack),
 });
 
