@@ -16,7 +16,7 @@ PayBridge is a **demo using Paystack test mode**. It is not a Paga integration a
 | 7 | Logs scrubbed keys only | Emails, bearer tokens and `AUTH_` codes could reach logs | `redact()` also masks those; `safeForLog()` strips control characters from request-derived text so log lines cannot be forged |
 | 8 | SQLite file created `-rw-r--r--` | Other local users could read customer emails | File mode `0600`, folder `0700` (`database/db.js`) |
 | 9 | `.gitignore` missed `*.db-journal`, `*.db-wal`, `*.db-shm` | A database fragment could be committed | Added, plus `backend/data/` |
-| 10 | App started happily with an unsafe production setup | Insecure deployment | `NODE_ENV=production` refuses to start unless `APP_BASE_URL` is https, a test key and webhook signing secret are set, and the database is a real file (`getProductionProblems`) |
+| 10 | App started happily with an unsafe production setup | Insecure deployment | `NODE_ENV=production` refuses to start unless `APP_BASE_URL` is https, a test key and webhook signing secret are set, and a Turso database is configured (`getProductionProblems`) |
 | 11 | No handling for crashes or Ctrl+C | Half-finished requests, raw crash dumps in logs | Redacted fatal handlers, graceful shutdown, request/header timeouts (`server.js`) |
 | 12 | `package.json` had no Node requirement; README said Node 20 but `node:sqlite` needs 22.13+ | Confusing failures | `engines` field and README corrected |
 | 13 | Placeholder transactions route echoed request input | Minor reflection | Fixed message |
@@ -62,7 +62,7 @@ Six controls were also deliberately broken (security headers, webhook signature 
 4. **The dashboard page (`/dashboard.html`) itself is public;** only the data needs the password. Rows saved before Phase 12 may contain unfiltered text, which is why the page displays everything as text.
 5. **No authentication on `initialize` and `verify`.** Anyone can start a test payment. Rate limits reduce abuse but do not remove it. A real merchant would tie payments to a logged-in customer or order.
 6. **Rate-limit counters and webhook event memory are in RAM.** They reset on restart and are not shared between servers. The database still prevents double payment.
-7. **`TRUST_PROXY` must match reality.** Behind a tunnel or host proxy set `1`; wrong values weaken rate limiting.
+7. **`TRUST_PROXY` must match reality.** Behind a single tunnel set `1`; on Render this app needed `3`. Wrong values weaken rate limiting.
 8. **Not covered:** refunds, reversals and disputes after a payment is marked paid (the record stays `paid`); CSRF (not needed: no cookies yet); Paystack IP allow-listing (the signature is the control); automated dependency updates; no external penetration test.
 9. **CSP checked by test and header inspection, not in a browser.** Open DevTools and confirm no "Refused to ..." messages on each page.
 10. **Idempotency keys are client-chosen.** A client that generates a fresh key for every retry still creates duplicates; the key protects only retries that reuse it. The web form does this correctly.

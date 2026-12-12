@@ -105,7 +105,7 @@ Settings come from `.env` (see `.env.example`).
 | `DATABASE_PATH`       | No       | SQLite file (default `backend/data/paybridge.db`).                                                                                          |
 | `TURSO_DATABASE_URL`  | Deployed | Hosted Turso database address. Used only when `DATABASE_PATH` is empty.                                                                     |
 | `TURSO_AUTH_TOKEN`    | Deployed | Token for that database. Keep it private.                                                                                                   |
-| `TRUST_PROXY`         | No       | Number of reverse proxies in front of the app (default `0`; use `1` behind a tunnel or host proxy) so rate limits see real client addresses. |
+| `TRUST_PROXY`         | No       | Number of reverse proxies in front of the app (default `0`; `1` behind a single tunnel, `3` on Render) so rate limits see real client addresses. |
 | `NODE_ENV`            | No       | `production` makes the server refuse to start with an unsafe setup.                                                                         |
 | `DASHBOARD_PASSWORD`  | For the dashboard | At least 12 characters. Without it the dashboard refuses all requests; in production the server will not start without it. |
 
@@ -304,7 +304,7 @@ docs/                  Security, database, Postman and screenshots
 
 ## Known limitations
 
-- Not deployed yet; this README covers local use.
+- Deployed as a test-mode demo on Render with Turso; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for steps and limitations.
 - No customer login: anyone can start a test payment (rate limited).
 - The dashboard has one shared password and no sessions or audit trail.
 - `GET /api/transactions/:reference` is not implemented.
