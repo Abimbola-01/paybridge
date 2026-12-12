@@ -11,3 +11,7 @@ node_modules/
 backend/data/
 *.log
 npm-debug.log*
+
+# Archives and code bundles
+*.zip
+*-code.txt

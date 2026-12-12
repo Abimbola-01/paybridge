@@ -26,7 +26,7 @@ PayBridge is a **demo using Paystack test mode**. It is not a Paga integration a
 | 17 | Dashboard 503 told strangers to "Set DASHBOARD_PASSWORD in .env" | Information about how the server is set up | Generic "not available" answer; setup advice appears only in the server's start-up message |
 | 18 | Production could start with no dashboard password (the dashboard would simply refuse everyone) | Silent misconfiguration | `NODE_ENV=production` refuses to start without a 12+ character `DASHBOARD_PASSWORD` |
 | 19 | Failed dashboard logins left no trace | No way to notice guessing | Each rejection logs `[dashboard] rejected a request` (never the password that was tried) |
-| 20 | `server.js` opened the database file before the production safety check ran (found by my own test) | A refused start still created files | The app is loaded only after the check passes |
+| 20 | `server.js` opened the database file before the production safety check ran (found by testing) | A refused start still created files | The app is loaded only after the check passes |
 
 ## Controls that were already correct (verified, not changed)
 
@@ -40,7 +40,7 @@ PayBridge is a **demo using Paystack test mode**. It is not a Paga integration a
 
 ## Tests (`npm test`: 137 tests)
 
-Your 93 existing tests (original suite plus the Phase 11 dashboard tests) still pass. `backend/tests/security.test.js` adds 31 and `backend/tests/dashboard-security.test.js` adds 13, run against the real `createApp()` and a fake Paystack:
+The 93 earlier tests (original suite plus dashboard tests) still pass. `backend/tests/security.test.js` adds 31 and `backend/tests/dashboard-security.test.js` adds 13, run against the real `createApp()` and a fake Paystack:
 
 - mandatory `Idempotency-Key`: missing, empty, too short, too long, bad characters all refused with nothing created
 - invalid requests: 24 bad payloads, bad JSON, wrong content type, oversize body, bad charset, bad references, path traversal, dotfiles
@@ -52,7 +52,7 @@ Your 93 existing tests (original suite plus the Phase 11 dashboard tests) still 
 - CORS, security headers, rate limits (including "genuine webhooks are never throttled")
 - logs: secrets, emails and injected newlines never reach logs or responses
 
-I also deliberately broke six controls (security headers, webhook signature check, name validation, dashboard lockout, dashboard-before-CORS ordering, and `textContent` replaced by `innerHTML`) and confirmed the tests failed each time.
+Six controls were also deliberately broken (security headers, webhook signature check, name validation, dashboard lockout, dashboard-before-CORS ordering, and `textContent` replaced by `innerHTML`) and the tests failed each time.
 
 ## Remaining limitations (honest list)
 

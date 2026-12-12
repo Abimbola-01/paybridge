@@ -1,0 +1,3020 @@
+{
+  "info": {
+    "name": "PayBridge API",
+    "description": "API tests for PayBridge, a merchant payment integration demo using Paystack TEST mode. Not a Paga integration. Select the \"PayBridge Local\" environment, start the server, then run folders in order. See docs/POSTMAN.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Health",
+      "description": "Is the API up?",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ]
+            },
+            "description": "Confirms the server is running. No authentication. Does NOT check Paystack or the database."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Service reports ok', () => pm.expect(pm.response.json().data.status).to.eql('ok'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 OK (captured from a local run)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/health",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "health"
+                  ]
+                },
+                "description": "Confirms the server is running. No authentication. Does NOT check Paystack or the database."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"PayBridge API is running\",\n  \"data\": {\n    \"status\": \"ok\",\n    \"service\": \"PayBridge API\",\n    \"timestamp\": \"2026-12-12T06:40:37.863Z\",\n    \"uptimeSeconds\": 2\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Unknown route returns 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/does-not-exist",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "does-not-exist"
+              ]
+            },
+            "description": "Unknown URLs return the standard JSON error shape."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 404', () => pm.response.to.have.status(404));",
+                  "pm.test('error.code is ROUTE_NOT_FOUND', () => pm.expect(pm.response.json().error.code).to.eql('ROUTE_NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "404 Not Found (captured from a local run)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/does-not-exist",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "does-not-exist"
+                  ]
+                },
+                "description": "Unknown URLs return the standard JSON error shape."
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"ROUTE_NOT_FOUND\",\n    \"message\": \"No route for GET /api/does-not-exist\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Payment initialisation",
+      "description": "POST /api/payments/initialize",
+      "item": [
+        {
+          "name": "Initialise payment (success)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/initialize",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "initialize"
+              ]
+            },
+            "description": "Starts a payment. PayBridge validates the input, saves it, asks Paystack (test mode) for a checkout link and returns reference + authorizationUrl. Body amount is in NAIRA. Saves {{reference}} for later requests. Needs a Paystack test key on the server.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{customerName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": {{amount}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.unset('reference');",
+                  "const key = 'pm-' + Date.now() + '-' + Math.floor(Math.random() * 1e6);",
+                  "pm.environment.set('idempotencyKey', key);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "const d = pm.response.json().data || {};",
+                  "pm.test('Returns a PayBridge reference', () => pm.expect(d.reference).to.match(/^PB-/));",
+                  "pm.test('Returns a Paystack checkout URL', () => pm.expect(d.authorizationUrl).to.match(/^https:\\/\\/([a-z-]+\\.)?paystack\\.com\\//));",
+                  "if (pm.response.code === 201) {",
+                  "  pm.environment.set('reference', d.reference);",
+                  "  pm.environment.set('checkoutUrl', d.authorizationUrl);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "201 Created (Paystack stubbed: placeholder values)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotencyKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/payments/initialize",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "payments",
+                    "initialize"
+                  ]
+                },
+                "description": "Starts a payment. PayBridge validates the input, saves it, asks Paystack (test mode) for a checkout link and returns reference + authorizationUrl. Body amount is in NAIRA. Saves {{reference}} for later requests. Needs a Paystack test key on the server.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"{{customerName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": {{amount}}\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Payment initialised. Redirect the customer to authorizationUrl.\",\n  \"data\": {\n    \"reference\": \"PB-MXK1PVTC-2BE844DDD233\",\n    \"authorizationUrl\": \"https://checkout.paystack.com/STUB-PLACEHOLDER\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Retry with same Idempotency-Key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/initialize",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "initialize"
+              ]
+            },
+            "description": "A retry or double-click with the same key and data must return the SAME checkout.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{customerName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": {{amount}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('reference')) {",
+                  "  console.log('SKIPPED: run \"Initialise payment (success)\" first');",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Same reference as the first call', () => pm.expect(pm.response.json().data.reference).to.eql(pm.environment.get('reference')));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "201 Created (Paystack stubbed: placeholder values)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotencyKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/payments/initialize",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "payments",
+                    "initialize"
+                  ]
+                },
+                "description": "A retry or double-click with the same key and data must return the SAME checkout.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"{{customerName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": {{amount}}\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Payment initialised. Redirect the customer to authorizationUrl.\",\n  \"data\": {\n    \"reference\": \"PB-MXK1PVTC-2BE844DDD233\",\n    \"authorizationUrl\": \"https://checkout.paystack.com/STUB-PLACEHOLDER\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Same key, different amount (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/initialize",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "initialize"
+              ]
+            },
+            "description": "Re-using a key for different payment details is rejected.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{customerName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": 999\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('reference')) {",
+                  "  console.log('SKIPPED: run \"Initialise payment (success)\" first');",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 422', () => pm.response.to.have.status(422));",
+                  "pm.test('error.code is IDEMPOTENCY_CONFLICT', () => pm.expect(pm.response.json().error.code).to.eql('IDEMPOTENCY_CONFLICT'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "422 Unprocessable Entity (captured from a local run)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotencyKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/payments/initialize",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "payments",
+                    "initialize"
+                  ]
+                },
+                "description": "Re-using a key for different payment details is rejected.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"{{customerName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": 999\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"IDEMPOTENCY_CONFLICT\",\n    \"message\": \"This Idempotency-Key was already used with different payment details.\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Missing fields (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{freshKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/initialize",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "initialize"
+              ]
+            },
+            "description": "name, email and amount are all required.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = 'pm-' + Date.now() + '-' + Math.floor(Math.random() * 1e6);",
+                  "pm.variables.set('freshKey', key);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error.code is VALIDATION_ERROR', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "400 Bad Request (captured from a local run)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{freshKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/payments/initialize",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "payments",
+                    "initialize"
+                  ]
+                },
+                "description": "name, email and amount are all required.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"message\": \"Request validation failed\",\n    \"details\": [\n      {\n        \"field\": \"name\",\n        \"message\": \"name is required and must be 2 to 100 characters\"\n      },\n      {\n        \"field\": \"email\",\n        \"message\": \"email is required and must be a valid email address\"\n      },\n      {\n        \"field\": \"amount\",\n        \"message\": \"amount is required and must be a number in naira, e.g. 5000 or 1500.50\"\n      }\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Amount sent as text (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{freshKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/initialize",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "initialize"
+              ]
+            },
+            "description": "amount must be a JSON number.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{customerName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": \"5000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = 'pm-' + Date.now() + '-' + Math.floor(Math.random() * 1e6);",
+                  "pm.variables.set('freshKey', key);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error.code is VALIDATION_ERROR', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "400 Bad Request (captured from a local run)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{freshKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/payments/initialize",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "payments",
+                    "initialize"
+                  ]
+                },
+                "description": "amount must be a JSON number.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"{{customerName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": \"5000\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"message\": \"Request validation failed\",\n    \"details\": [\n      {\n        \"field\": \"amount\",\n        \"message\": \"amount is required and must be a number in naira, e.g. 5000 or 1500.50\"\n      }\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Amount below minimum (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{freshKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/initialize",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "initialize"
+              ]
+            },
+            "description": "PayBridge demo limit: 100 to 1,000,000 naira.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{customerName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": 50\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = 'pm-' + Date.now() + '-' + Math.floor(Math.random() * 1e6);",
+                  "pm.variables.set('freshKey', key);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error.code is VALIDATION_ERROR', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "400 Bad Request (captured from a local run)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{freshKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/payments/initialize",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "payments",
+                    "initialize"
+                  ]
+                },
+                "description": "PayBridge demo limit: 100 to 1,000,000 naira.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"{{customerName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": 50\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"message\": \"Request validation failed\",\n    \"details\": [\n      {\n        \"field\": \"amount\",\n        \"message\": \"amount must be between 100 and 1000000 naira\"\n      }\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Amount with 3 decimals (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{freshKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/initialize",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "initialize"
+              ]
+            },
+            "description": "Naira has at most 2 decimal places (kobo).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{customerName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": 100.555\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = 'pm-' + Date.now() + '-' + Math.floor(Math.random() * 1e6);",
+                  "pm.variables.set('freshKey', key);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error.code is VALIDATION_ERROR', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "400 Bad Request (captured from a local run)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{freshKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/payments/initialize",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "payments",
+                    "initialize"
+                  ]
+                },
+                "description": "Naira has at most 2 decimal places (kobo).",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"{{customerName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": 100.555\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"message\": \"Request validation failed\",\n    \"details\": [\n      {\n        \"field\": \"amount\",\n        \"message\": \"amount can have at most 2 decimal places\"\n      }\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Broken JSON (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{freshKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/initialize",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "initialize"
+              ]
+            },
+            "description": "A body that is not valid JSON.",
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"name\": \"Ada\", ",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = 'pm-' + Date.now() + '-' + Math.floor(Math.random() * 1e6);",
+                  "pm.variables.set('freshKey', key);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error.code is INVALID_JSON', () => pm.expect(pm.response.json().error.code).to.eql('INVALID_JSON'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "400 Bad Request (captured from a local run)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{freshKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/payments/initialize",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "payments",
+                    "initialize"
+                  ]
+                },
+                "description": "A body that is not valid JSON.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{ \"name\": \"Ada\", ",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"INVALID_JSON\",\n    \"message\": \"Request body is not valid JSON\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Malformed Idempotency-Key (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "short"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/initialize",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "initialize"
+              ]
+            },
+            "description": "Key must be 8-64 letters, numbers, hyphen or underscore.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{customerName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": {{amount}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = 'pm-' + Date.now() + '-' + Math.floor(Math.random() * 1e6);",
+                  "pm.variables.set('freshKey', key);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error.code is VALIDATION_ERROR', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "400 Bad Request (captured from a local run)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "short"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/payments/initialize",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "payments",
+                    "initialize"
+                  ]
+                },
+                "description": "Key must be 8-64 letters, numbers, hyphen or underscore.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"{{customerName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": {{amount}}\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"message\": \"Request validation failed\",\n    \"details\": [\n      {\n        \"field\": \"Idempotency-Key\",\n        \"message\": \"Idempotency-Key must be 8 to 64 characters: letters, numbers, hyphen or underscore\"\n      }\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Body too large (413)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{freshKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/initialize",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "initialize"
+              ]
+            },
+            "description": "JSON bodies over 10 KB are refused.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{longName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": {{amount}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = 'pm-' + Date.now() + '-' + Math.floor(Math.random() * 1e6);",
+                  "pm.variables.set('freshKey', key);",
+                  "pm.variables.set('longName', 'x'.repeat(11000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 413', () => pm.response.to.have.status(413));",
+                  "pm.test('error.code is PAYLOAD_TOO_LARGE', () => pm.expect(pm.response.json().error.code).to.eql('PAYLOAD_TOO_LARGE'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "413 Payload Too Large (captured from a local run)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{freshKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/payments/initialize",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "payments",
+                    "initialize"
+                  ]
+                },
+                "description": "JSON bodies over 10 KB are refused.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"{{longName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": {{amount}}\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Payload Too Large",
+              "code": 413,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"PAYLOAD_TOO_LARGE\",\n    \"message\": \"Request body is too large\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Payment verification",
+      "description": "GET /api/payments/verify/:reference",
+      "item": [
+        {
+          "name": "Verify unpaid payment",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/verify/{{reference}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "verify",
+                "{{reference}}"
+              ]
+            },
+            "description": "The server asks Paystack about the reference. Before anyone pays, verified must be false. Note: HTTP 200 means the CHECK worked, not that money was paid."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('reference')) {",
+                  "  console.log('SKIPPED: run \"Initialise payment (success)\" first');",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data || {};",
+                  "pm.test('Not verified', () => pm.expect(d.verified).to.eql(false));",
+                  "pm.test('Outcome is not paid', () => pm.expect(d.outcome).to.be.oneOf(['abandoned', 'pending', 'failed']));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 OK (Paystack stubbed: placeholder values)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/payments/verify/{{reference}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "payments",
+                    "verify",
+                    "{{reference}}"
+                  ]
+                },
+                "description": "The server asks Paystack about the reference. Before anyone pays, verified must be false. Note: HTTP 200 means the CHECK worked, not that money was paid."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"The payment was not completed.\",\n  \"data\": {\n    \"reference\": \"PB-MXK1PVTC-2BE844DDD233\",\n    \"verified\": false,\n    \"outcome\": \"abandoned\",\n    \"amount\": 1500.5,\n    \"currency\": \"NGN\",\n    \"paidAt\": null\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Verify paid payment (manual)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/verify/{{paidReference}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "verify",
+                "{{paidReference}}"
+              ]
+            },
+            "description": "Pay a checkout with a Paystack TEST card first, then put that reference in the paidReference variable. Skipped while empty."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('paidReference')) {",
+                  "  console.log('SKIPPED: set paidReference to a reference you paid with a test card');",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Verified', () => pm.expect(pm.response.json().data.verified).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Verify unknown reference (404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/verify/PB-DOES-NOT-EXIST",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "verify",
+                "PB-DOES-NOT-EXIST"
+              ]
+            },
+            "description": "References PayBridge never created are rejected without calling Paystack."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 404', () => pm.response.to.have.status(404));",
+                  "pm.test('error.code is UNKNOWN_REFERENCE', () => pm.expect(pm.response.json().error.code).to.eql('UNKNOWN_REFERENCE'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "404 Not Found (captured from a local run)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/payments/verify/PB-DOES-NOT-EXIST",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "payments",
+                    "verify",
+                    "PB-DOES-NOT-EXIST"
+                  ]
+                },
+                "description": "References PayBridge never created are rejected without calling Paystack."
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"UNKNOWN_REFERENCE\",\n    \"message\": \"No payment with this reference was found.\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Verify badly formed reference (400)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/verify/bad_reference!",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "verify",
+                "bad_reference!"
+              ]
+            },
+            "description": "Characters outside letters, numbers, - . = are rejected."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error.code is VALIDATION_ERROR', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "400 Bad Request (captured from a local run)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/payments/verify/bad_reference!",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "payments",
+                    "verify",
+                    "bad_reference!"
+                  ]
+                },
+                "description": "Characters outside letters, numbers, - . = are rejected."
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"message\": \"Request validation failed\",\n    \"details\": [\n      {\n        \"field\": \"reference\",\n        \"message\": \"reference must be 1 to 100 characters: letters, numbers, hyphen, period or equals sign\"\n      }\n    ]\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Transaction retrieval",
+      "description": "Stored records",
+      "item": [
+        {
+          "name": "Retrieve transaction by reference",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{dashboardPassword}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboard?status=all&search={{reference}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboard"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "all"
+                },
+                {
+                  "key": "search",
+                  "value": "{{reference}}"
+                }
+              ]
+            },
+            "description": "Retrieves a stored transaction from SQLite through the password-protected dashboard API. Does not call Paystack. status: all, successful, pending, failed, not_completed. search: text to look for."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('dashboardPassword')) {",
+                  "  console.log('SKIPPED: set dashboardPassword (same value as DASHBOARD_PASSWORD in .env)');",
+                  "  pm.execution.skipRequest();",
+                  "}",
+                  "if (!pm.environment.get('reference')) {",
+                  "  console.log('SKIPPED: run \"Initialise payment (success)\" first');",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Finds the transaction', () => {",
+                  "  const refs = pm.response.json().data.transactions.map(t => t.reference);",
+                  "  pm.expect(refs).to.include(pm.environment.get('reference'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 OK (captured from a local run)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{dashboardPassword}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/dashboard?status=all&search={{reference}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "dashboard"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "all"
+                    },
+                    {
+                      "key": "search",
+                      "value": "{{reference}}"
+                    }
+                  ]
+                },
+                "description": "Retrieves a stored transaction from SQLite through the password-protected dashboard API. Does not call Paystack. status: all, successful, pending, failed, not_completed. search: text to look for."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Dashboard data\",\n  \"data\": {\n    \"summary\": {\n      \"total\": 1,\n      \"successful\": 0,\n      \"pending\": 0,\n      \"failed\": 0,\n      \"notCompleted\": 1,\n      \"successfulValueKobo\": 0\n    },\n    \"matching\": 1,\n    \"limit\": 100,\n    \"transactions\": [\n      {\n        \"reference\": \"PB-MXK1PVTC-2BE844DDD233\",\n        \"name\": \"Ada Obi\",\n        \"email\": \"ada@example.com\",\n        \"amountKobo\": 150050,\n        \"currency\": \"NGN\",\n        \"status\": \"abandoned\",\n        \"category\": \"not_completed\",\n        \"flag\": null,\n        \"createdAt\": \"2026-12-12T06:40:37.968Z\",\n        \"paidAt\": null\n      }\n    ],\n    \"generatedAt\": \"2026-12-12T06:40:38.351Z\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Wrong dashboard password (401)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer definitely-not-the-password"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboard",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboard"
+              ]
+            },
+            "description": "Customer data is not readable with a wrong password. (503 means DASHBOARD_PASSWORD is not set on the server.)"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 401', () => pm.response.to.have.status(401));",
+                  "pm.test('error.code is UNAUTHORIZED', () => pm.expect(pm.response.json().error.code).to.eql('UNAUTHORIZED'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "401 Unauthorized (captured from a local run)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer definitely-not-the-password"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/dashboard",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "dashboard"
+                  ]
+                },
+                "description": "Customer data is not readable with a wrong password. (503 means DASHBOARD_PASSWORD is not set on the server.)"
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"UNAUTHORIZED\",\n    \"message\": \"Wrong or missing dashboard password.\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "No dashboard password (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboard",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboard"
+              ]
+            },
+            "description": "No Authorization header."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 401', () => pm.response.to.have.status(401));",
+                  "pm.test('error.code is UNAUTHORIZED', () => pm.expect(pm.response.json().error.code).to.eql('UNAUTHORIZED'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "401 Unauthorized (captured from a local run)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/dashboard",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "dashboard"
+                  ]
+                },
+                "description": "No Authorization header."
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"UNAUTHORIZED\",\n    \"message\": \"Wrong or missing dashboard password.\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Invalid status filter (400)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{dashboardPassword}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboard?status=banana",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboard"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "banana"
+                }
+              ]
+            },
+            "description": "Query values are validated."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('dashboardPassword')) {",
+                  "  console.log('SKIPPED: set dashboardPassword (same value as DASHBOARD_PASSWORD in .env)');",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error.code is VALIDATION_ERROR', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "400 Bad Request (captured from a local run)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{dashboardPassword}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/dashboard?status=banana",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "dashboard"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "banana"
+                    }
+                  ]
+                },
+                "description": "Query values are validated."
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"message\": \"Request validation failed\",\n    \"details\": [\n      {\n        \"field\": \"status\",\n        \"message\": \"status must be one of: all, successful, pending, failed, not_completed\"\n      }\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Single-transaction endpoint (501 placeholder)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/transactions/{{reference}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "transactions",
+                "{{reference}}"
+              ]
+            },
+            "description": "NOT IMPLEMENTED YET. This route validates the reference and answers 501. Use \"Retrieve transaction by reference\" for real data."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('reference')) {",
+                  "  console.log('SKIPPED: run \"Initialise payment (success)\" first');",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 501', () => pm.response.to.have.status(501));",
+                  "pm.test('error.code is NOT_IMPLEMENTED', () => pm.expect(pm.response.json().error.code).to.eql('NOT_IMPLEMENTED'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "501 Not Implemented (captured from a local run)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/transactions/{{reference}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "transactions",
+                    "{{reference}}"
+                  ]
+                },
+                "description": "NOT IMPLEMENTED YET. This route validates the reference and answers 501. Use \"Retrieve transaction by reference\" for real data."
+              },
+              "status": "Not Implemented",
+              "code": 501,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"NOT_IMPLEMENTED\",\n    \"message\": \"Transaction lookup is not implemented yet. It will read from the database in Phase 9.\",\n    \"details\": {\n      \"validatedInput\": {\n        \"reference\": \"PB-MXK1PVTC-2BE844DDD233\"\n      }\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Single-transaction, bad reference (400)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/transactions/bad_reference!",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "transactions",
+                "bad_reference!"
+              ]
+            },
+            "description": "Validation runs before the placeholder."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error.code is VALIDATION_ERROR', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "400 Bad Request (captured from a local run)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/transactions/bad_reference!",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "transactions",
+                    "bad_reference!"
+                  ]
+                },
+                "description": "Validation runs before the placeholder."
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"message\": \"Request validation failed\",\n    \"details\": [\n      {\n        \"field\": \"reference\",\n        \"message\": \"reference must be 1 to 100 characters: letters, numbers, hyphen, period or equals sign\"\n      }\n    ]\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Webhook security",
+      "description": "POST /api/webhooks/paystack. Changes no data.",
+      "item": [
+        {
+          "name": "Valid signature, event ignored",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/webhooks/paystack",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "webhooks",
+                "paystack"
+              ]
+            },
+            "description": "Proves signature verification works WITHOUT changing data (unhandled event type).",
+            "body": {
+              "mode": "raw",
+              "raw": "{{webhookBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const whsec = pm.environment.get('paystackWebhookSecret');",
+                  "const key = pm.environment.get('paystackTestSecretKey');",
+                  "if (!whsec && !key) {",
+                  "  console.log('SKIPPED: set paystackWebhookSecret (or paystackTestSecretKey) as a CURRENT value');",
+                  "  pm.execution.skipRequest();",
+                  "} else if (key && !key.startsWith('sk_test_')) {",
+                  "  throw new Error('Only Paystack TEST keys are allowed');",
+                  "}",
+                  "",
+                  "const body = JSON.stringify({ event: 'transfer.success', data: {",
+                  "  id: 1, status: 'success', reference: 'PB-POSTMAN-UNKNOWN',",
+                  "  amount: 10000, currency: 'NGN', paid_at: new Date().toISOString()",
+                  "} });",
+                  "const Crypto = require('crypto-js');",
+                  "const t = Math.floor(Date.now() / 1000);",
+                  "if (whsec) {",
+                  "  const sig = Crypto.HmacSHA512(t + '.' + body, whsec).toString();",
+                  "  pm.request.headers.upsert({ key: 'Paystack-Signature', value: 't=' + t + ',v1=whk_postman:' + sig });",
+                  "}",
+                  "if (key) {",
+                  "  pm.request.headers.upsert({ key: 'X-Paystack-Signature', value: Crypto.HmacSHA512(body, key).toString() });",
+                  "}",
+                  "pm.variables.set('webhookBody', body);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('result is ignored', () => pm.expect(pm.response.json().data.result).to.eql('ignored'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 OK (captured from a local run)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/webhooks/paystack",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "webhooks",
+                    "paystack"
+                  ]
+                },
+                "description": "Proves signature verification works WITHOUT changing data (unhandled event type).",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{{webhookBody}}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Webhook received.\",\n  \"data\": {\n    \"result\": \"ignored\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "No signature (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/webhooks/paystack",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "webhooks",
+                "paystack"
+              ]
+            },
+            "description": "Unsigned requests are refused.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"event\":\"charge.success\",\"data\":{}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 401', () => pm.response.to.have.status(401));",
+                  "pm.test('error.code is INVALID_SIGNATURE', () => pm.expect(pm.response.json().error.code).to.eql('INVALID_SIGNATURE'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "401 Unauthorized (captured from a local run)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/webhooks/paystack",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "webhooks",
+                    "paystack"
+                  ]
+                },
+                "description": "Unsigned requests are refused.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"event\":\"charge.success\",\"data\":{}}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"INVALID_SIGNATURE\",\n    \"message\": \"Invalid signature.\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Forged signature (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/webhooks/paystack",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "webhooks",
+                "paystack"
+              ]
+            },
+            "description": "A well-formed but wrong signature.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"event\":\"charge.success\",\"data\":{}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = Math.floor(Date.now() / 1000);",
+                  "pm.request.headers.upsert({ key: 'Paystack-Signature', value: 't=' + now + ',v1=whk_fake:' + 'a'.repeat(128) });",
+                  "pm.request.headers.upsert({ key: 'X-Paystack-Signature', value: 'a'.repeat(128) });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 401', () => pm.response.to.have.status(401));",
+                  "pm.test('error.code is INVALID_SIGNATURE', () => pm.expect(pm.response.json().error.code).to.eql('INVALID_SIGNATURE'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "401 Unauthorized (captured from a local run)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/webhooks/paystack",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "webhooks",
+                    "paystack"
+                  ]
+                },
+                "description": "A well-formed but wrong signature.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"event\":\"charge.success\",\"data\":{}}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"INVALID_SIGNATURE\",\n    \"message\": \"Invalid signature.\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Body tampered after signing (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/webhooks/paystack",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "webhooks",
+                "paystack"
+              ]
+            },
+            "description": "The signature covers the exact bytes, so any edit breaks it.",
+            "body": {
+              "mode": "raw",
+              "raw": "{{webhookBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const whsec = pm.environment.get('paystackWebhookSecret');",
+                  "const key = pm.environment.get('paystackTestSecretKey');",
+                  "if (!whsec && !key) {",
+                  "  console.log('SKIPPED: set paystackWebhookSecret (or paystackTestSecretKey) as a CURRENT value');",
+                  "  pm.execution.skipRequest();",
+                  "} else if (key && !key.startsWith('sk_test_')) {",
+                  "  throw new Error('Only Paystack TEST keys are allowed');",
+                  "}",
+                  "",
+                  "const body = JSON.stringify({ event: 'charge.success', data: {",
+                  "  id: 1, status: 'success', reference: 'PB-POSTMAN-UNKNOWN',",
+                  "  amount: 10000, currency: 'NGN', paid_at: new Date().toISOString()",
+                  "} });",
+                  "const Crypto = require('crypto-js');",
+                  "const t = Math.floor(Date.now() / 1000);",
+                  "if (whsec) {",
+                  "  const sig = Crypto.HmacSHA512(t + '.' + body, whsec).toString();",
+                  "  pm.request.headers.upsert({ key: 'Paystack-Signature', value: 't=' + t + ',v1=whk_postman:' + sig });",
+                  "}",
+                  "if (key) {",
+                  "  pm.request.headers.upsert({ key: 'X-Paystack-Signature', value: Crypto.HmacSHA512(body, key).toString() });",
+                  "}",
+                  "pm.variables.set('webhookBody', body.replace('NGN', 'USD'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('A signature was actually sent', () => pm.expect(pm.request.headers.has('Paystack-Signature') || pm.request.headers.has('X-Paystack-Signature')).to.eql(true));",
+                  "pm.test('Status is 401', () => pm.response.to.have.status(401));",
+                  "pm.test('error.code is INVALID_SIGNATURE', () => pm.expect(pm.response.json().error.code).to.eql('INVALID_SIGNATURE'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "401 Unauthorized (captured from a local run)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/webhooks/paystack",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "webhooks",
+                    "paystack"
+                  ]
+                },
+                "description": "The signature covers the exact bytes, so any edit breaks it.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{{webhookBody}}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"INVALID_SIGNATURE\",\n    \"message\": \"Invalid signature.\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Stale timestamp (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/webhooks/paystack",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "webhooks",
+                "paystack"
+              ]
+            },
+            "description": "Replay protection: older than 300 seconds. Signing-secret mode only.",
+            "body": {
+              "mode": "raw",
+              "raw": "{{webhookBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const whsec = pm.environment.get('paystackWebhookSecret');",
+                  "const key = pm.environment.get('paystackTestSecretKey');",
+                  "if (!whsec && !key) {",
+                  "  console.log('SKIPPED: set paystackWebhookSecret (or paystackTestSecretKey) as a CURRENT value');",
+                  "  pm.execution.skipRequest();",
+                  "} else if (key && !key.startsWith('sk_test_')) {",
+                  "  throw new Error('Only Paystack TEST keys are allowed');",
+                  "}",
+                  "if (!whsec) { console.log('SKIPPED: timestamps exist only with a signing secret'); pm.execution.skipRequest(); }",
+                  "const body = JSON.stringify({ event: 'charge.success', data: {",
+                  "  id: 1, status: 'success', reference: 'PB-POSTMAN-UNKNOWN',",
+                  "  amount: 10000, currency: 'NGN', paid_at: new Date().toISOString()",
+                  "} });",
+                  "const Crypto = require('crypto-js');",
+                  "const t = Math.floor(Date.now() / 1000) - 1000;",
+                  "if (whsec) {",
+                  "  const sig = Crypto.HmacSHA512(t + '.' + body, whsec).toString();",
+                  "  pm.request.headers.upsert({ key: 'Paystack-Signature', value: 't=' + t + ',v1=whk_postman:' + sig });",
+                  "}",
+                  "if (key) {",
+                  "  pm.request.headers.upsert({ key: 'X-Paystack-Signature', value: Crypto.HmacSHA512(body, key).toString() });",
+                  "}",
+                  "pm.variables.set('webhookBody', body);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('A signature was actually sent', () => pm.expect(pm.request.headers.has('Paystack-Signature') || pm.request.headers.has('X-Paystack-Signature')).to.eql(true));",
+                  "pm.test('Status is 401', () => pm.response.to.have.status(401));",
+                  "pm.test('error.code is INVALID_SIGNATURE', () => pm.expect(pm.response.json().error.code).to.eql('INVALID_SIGNATURE'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "401 Unauthorized (captured from a local run)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/webhooks/paystack",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "webhooks",
+                    "paystack"
+                  ]
+                },
+                "description": "Replay protection: older than 300 seconds. Signing-secret mode only.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{{webhookBody}}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"INVALID_SIGNATURE\",\n    \"message\": \"Invalid signature.\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Webhook simulation (changes local DB)",
+      "description": "Simulated events signed with YOUR test secret. These are not real Paystack payments. Use a demo database.",
+      "item": [
+        {
+          "name": "Create payment for simulation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{freshKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/initialize",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "initialize"
+              ]
+            },
+            "description": "Creates a separate payment so the other tests are not affected.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{customerName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": {{amount}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.unset('simReference');",
+                  "const key = 'pm-' + Date.now() + '-' + Math.floor(Math.random() * 1e6);",
+                  "pm.variables.set('freshKey', key);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  pm.environment.set('simReference', pm.response.json().data.reference);",
+                  "  pm.environment.set('simEventId', String(Date.now()));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "201 Created (Paystack stubbed: placeholder values)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{freshKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/payments/initialize",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "payments",
+                    "initialize"
+                  ]
+                },
+                "description": "Creates a separate payment so the other tests are not affected.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"{{customerName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"amount\": {{amount}}\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Payment initialised. Redirect the customer to authorizationUrl.\",\n  \"data\": {\n    \"reference\": \"PB-MXK1PWBG-93D810C4B049\",\n    \"authorizationUrl\": \"https://checkout.paystack.com/STUB-PLACEHOLDER\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Signed charge.success, wrong amount",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/webhooks/paystack",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "webhooks",
+                "paystack"
+              ]
+            },
+            "description": "A genuine signature does not make a wrong amount acceptable.",
+            "body": {
+              "mode": "raw",
+              "raw": "{{webhookBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('simReference')) {",
+                  "  console.log('SKIPPED: run \"Create payment for simulation\" first');",
+                  "  pm.execution.skipRequest();",
+                  "}",
+                  "const whsec = pm.environment.get('paystackWebhookSecret');",
+                  "const key = pm.environment.get('paystackTestSecretKey');",
+                  "if (!whsec && !key) {",
+                  "  console.log('SKIPPED: set paystackWebhookSecret (or paystackTestSecretKey) as a CURRENT value');",
+                  "  pm.execution.skipRequest();",
+                  "} else if (key && !key.startsWith('sk_test_')) {",
+                  "  throw new Error('Only Paystack TEST keys are allowed');",
+                  "}",
+                  "",
+                  "const body = JSON.stringify({ event: 'charge.success', data: {",
+                  "  id: Number(pm.environment.get('simEventId')) + 0, status: 'success', reference: pm.environment.get('simReference'),",
+                  "  amount: Math.round(Number(pm.environment.get('amount')) * 100) - 100, currency: 'NGN', paid_at: new Date().toISOString()",
+                  "} });",
+                  "const Crypto = require('crypto-js');",
+                  "const t = Math.floor(Date.now() / 1000);",
+                  "if (whsec) {",
+                  "  const sig = Crypto.HmacSHA512(t + '.' + body, whsec).toString();",
+                  "  pm.request.headers.upsert({ key: 'Paystack-Signature', value: 't=' + t + ',v1=whk_postman:' + sig });",
+                  "}",
+                  "if (key) {",
+                  "  pm.request.headers.upsert({ key: 'X-Paystack-Signature', value: Crypto.HmacSHA512(body, key).toString() });",
+                  "}",
+                  "pm.variables.set('webhookBody', body);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('result is mismatch', () => pm.expect(pm.response.json().data.result).to.eql('mismatch'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 OK (captured from a local run)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/webhooks/paystack",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "webhooks",
+                    "paystack"
+                  ]
+                },
+                "description": "A genuine signature does not make a wrong amount acceptable.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{{webhookBody}}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Webhook received.\",\n  \"data\": {\n    \"result\": \"mismatch\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Signed charge.success (processed)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/webhooks/paystack",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "webhooks",
+                "paystack"
+              ]
+            },
+            "description": "SIMULATION: marks this LOCAL record paid. No Paystack payment happened.",
+            "body": {
+              "mode": "raw",
+              "raw": "{{webhookBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('simReference')) {",
+                  "  console.log('SKIPPED: run \"Create payment for simulation\" first');",
+                  "  pm.execution.skipRequest();",
+                  "}",
+                  "const whsec = pm.environment.get('paystackWebhookSecret');",
+                  "const key = pm.environment.get('paystackTestSecretKey');",
+                  "if (!whsec && !key) {",
+                  "  console.log('SKIPPED: set paystackWebhookSecret (or paystackTestSecretKey) as a CURRENT value');",
+                  "  pm.execution.skipRequest();",
+                  "} else if (key && !key.startsWith('sk_test_')) {",
+                  "  throw new Error('Only Paystack TEST keys are allowed');",
+                  "}",
+                  "",
+                  "const body = JSON.stringify({ event: 'charge.success', data: {",
+                  "  id: Number(pm.environment.get('simEventId')) + 1, status: 'success', reference: pm.environment.get('simReference'),",
+                  "  amount: Math.round(Number(pm.environment.get('amount')) * 100), currency: 'NGN', paid_at: new Date().toISOString()",
+                  "} });",
+                  "const Crypto = require('crypto-js');",
+                  "const t = Math.floor(Date.now() / 1000);",
+                  "if (whsec) {",
+                  "  const sig = Crypto.HmacSHA512(t + '.' + body, whsec).toString();",
+                  "  pm.request.headers.upsert({ key: 'Paystack-Signature', value: 't=' + t + ',v1=whk_postman:' + sig });",
+                  "}",
+                  "if (key) {",
+                  "  pm.request.headers.upsert({ key: 'X-Paystack-Signature', value: Crypto.HmacSHA512(body, key).toString() });",
+                  "}",
+                  "pm.variables.set('webhookBody', body);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('result is processed', () => pm.expect(pm.response.json().data.result).to.eql('processed'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 OK (captured from a local run)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/webhooks/paystack",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "webhooks",
+                    "paystack"
+                  ]
+                },
+                "description": "SIMULATION: marks this LOCAL record paid. No Paystack payment happened.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{{webhookBody}}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Webhook received.\",\n  \"data\": {\n    \"result\": \"processed\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Same event again (duplicate)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/webhooks/paystack",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "webhooks",
+                "paystack"
+              ]
+            },
+            "description": "Paystack may send an event more than once; the second copy changes nothing.",
+            "body": {
+              "mode": "raw",
+              "raw": "{{webhookBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('simReference')) {",
+                  "  console.log('SKIPPED: run \"Create payment for simulation\" first');",
+                  "  pm.execution.skipRequest();",
+                  "}",
+                  "const whsec = pm.environment.get('paystackWebhookSecret');",
+                  "const key = pm.environment.get('paystackTestSecretKey');",
+                  "if (!whsec && !key) {",
+                  "  console.log('SKIPPED: set paystackWebhookSecret (or paystackTestSecretKey) as a CURRENT value');",
+                  "  pm.execution.skipRequest();",
+                  "} else if (key && !key.startsWith('sk_test_')) {",
+                  "  throw new Error('Only Paystack TEST keys are allowed');",
+                  "}",
+                  "",
+                  "const body = JSON.stringify({ event: 'charge.success', data: {",
+                  "  id: Number(pm.environment.get('simEventId')) + 1, status: 'success', reference: pm.environment.get('simReference'),",
+                  "  amount: Math.round(Number(pm.environment.get('amount')) * 100), currency: 'NGN', paid_at: new Date().toISOString()",
+                  "} });",
+                  "const Crypto = require('crypto-js');",
+                  "const t = Math.floor(Date.now() / 1000);",
+                  "if (whsec) {",
+                  "  const sig = Crypto.HmacSHA512(t + '.' + body, whsec).toString();",
+                  "  pm.request.headers.upsert({ key: 'Paystack-Signature', value: 't=' + t + ',v1=whk_postman:' + sig });",
+                  "}",
+                  "if (key) {",
+                  "  pm.request.headers.upsert({ key: 'X-Paystack-Signature', value: Crypto.HmacSHA512(body, key).toString() });",
+                  "}",
+                  "pm.variables.set('webhookBody', body);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('result is duplicate', () => pm.expect(pm.response.json().data.result).to.eql('duplicate'));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 OK (captured from a local run)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/webhooks/paystack",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "webhooks",
+                    "paystack"
+                  ]
+                },
+                "description": "Paystack may send an event more than once; the second copy changes nothing.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{{webhookBody}}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Webhook received.\",\n  \"data\": {\n    \"result\": \"duplicate\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

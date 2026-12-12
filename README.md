@@ -1,126 +1,95 @@
 # PayBridge – Merchant Payment Integration Demo
 
-PayBridge is a learning and portfolio project that demonstrates how a merchant website accepts online
-payments through a payment provider's API. It uses the **Paystack API in test mode** only.
+PayBridge shows how a merchant website takes an online payment through a payment provider's API: create a
+payment on the server, send the customer to a hosted checkout, then confirm the result before trusting it.
+It is a learning and portfolio project built on the **Paystack API in test mode**.
 
-> **It is not a Paga integration.** It demonstrates API-integration skills (authentication, hosted
-> checkout, validation, error handling, duplicate protection) using Paystack's public test environment.
-> No real money moves.
+> **This is not a Paga integration.** No real money moves, and it must not be used to take real payments.
 
-## Status
+## Screenshots
 
-**Phase 12 complete (security and error handling).** Customers pay with Paystack test mode, the server verifies
-payments (directly and by signed webhook), transactions are stored in SQLite, merchants see them on a
-password-protected dashboard, and the whole app has been reviewed and hardened.
-See `docs/SECURITY.md` for findings, fixes, tests and the honest list of remaining limitations.
+| Payment form | Merchant dashboard (made-up demo data) |
+| --- | --- |
+| ![Payment form](docs/screenshots/payment-form.png) | ![Merchant dashboard](docs/screenshots/dashboard.png) |
 
-### What works today
-- Customer payment form with client-side and server-side validation
-- Payment initialisation: unique reference, naira converted to kobo, hosted Paystack checkout
-- Server-side verification against Paystack, compared with PayBridge's own record (status, amount, currency, reference)
-- Webhooks with signature verification (`Paystack-Signature`, legacy header fallback), duplicate-safe
+## Features
+
+- Payment form validated in the browser and again on the server
+- Hosted Paystack checkout, so card details never touch PayBridge
+- Server-side verification of status, amount, currency and reference
+- Signed webhooks with duplicate-safe processing
 - SQLite storage; a paid record is never changed again
-- Password-protected merchant dashboard: totals, successful value, search and status filter (guesses are rate limited)
-- Duplicate protection (mandatory `Idempotency-Key`), restricted CORS, security headers, rate limits, redacted logs
-- `npm test`: automated tests against a fake Paystack (no real keys needed)
+- Password-protected dashboard with totals, search and status filter
+- Mandatory `Idempotency-Key`, rate limits, security headers, restricted CORS, redacted logs
+- Automated tests and a Postman collection
 
-### Not built yet
-- Postman collection, deployment and final QA are later phases
+## Technology
 
-## Tech stack
+| Part | Used for |
+| --- | --- |
+| HTML, CSS, JavaScript | Payment form, return pages and dashboard (no framework) |
+| Node.js, Express 5 | Backend API |
+| Axios | HTTP calls from the backend to Paystack |
+| dotenv | Loads private settings from `.env` |
+| helmet, cors, express-rate-limit | Security headers, cross-origin rules, request limits |
+| SQLite (`node:sqlite`) | Transaction records |
+| Paystack API (test mode) | Checkout, verification, webhooks |
+| Postman, Git, GitHub | API testing and version control |
 
-HTML, CSS and vanilla JavaScript (frontend) · Node.js and Express 5 (backend) · Axios (HTTP client) ·
-dotenv (configuration) · Paystack API, test mode · SQLite · Postman (planned) · Git and GitHub
+## Architecture
 
-## How it works
+```mermaid
+flowchart LR
+    B[Browser] -->|JSON over HTTP| E[Express backend]
+    B -->|enters card details| C[Paystack hosted checkout]
+    E -->|secret key| P[Paystack API]
+    P -->|signed webhook| E
+    E --> D[(SQLite)]
+    M[Merchant dashboard] -->|Bearer password| E
+```
 
-    Browser (payment form)
-        │  name, email, amount in naira
-        ▼
-    Express backend ── validates input ── converts naira to kobo ── creates a unique reference
-        │  POST /transaction/initialize (secret key, backend only)
-        ▼
-    Paystack API ── returns a one-time checkout URL
-        ▼
-    Browser is redirected to Paystack's hosted checkout (card details never touch PayBridge)
-        ├─ customer pays   → Paystack redirects to /payment-complete.html?reference=...
-        ├─ customer cancels → Paystack redirects to /payment-cancelled.html?reference=...
-        └─ customer closes the tab → nothing returns to PayBridge (needs verification / webhooks)
+The backend is layered: **routes** map URLs, **middleware** checks requests, **controllers** handle them,
+**services** hold the Paystack, database and verification logic.
 
-The Paystack secret key is read only by the backend. The frontend never sees it.
+## Payment flow
 
-## Project structure
+```mermaid
+sequenceDiagram
+    participant C as Customer
+    participant S as PayBridge server
+    participant P as Paystack
+    C->>S: POST /api/payments/initialize
+    S->>S: validate, convert to kobo, save record
+    S->>P: initialize transaction (secret key)
+    P-->>S: checkout URL
+    S-->>C: reference and authorizationUrl
+    C->>P: pay on Paystack's page
+    P-->>C: redirect to /payment-complete.html
+    C->>S: GET /api/payments/verify/:reference
+    S->>P: verify transaction (skipped if already paid)
+    P-->>S: status, amount, currency
+    S-->>C: outcome
+    P->>S: POST /api/webhooks/paystack (independent of the browser)
+    S->>S: check signature, compare, update record
+```
 
-    paybridge/
-    ├── backend/
-    │   ├── server.js                      Starts the server, shutdown and crash handling
-    │   ├── app.js                         Builds the Express app (middleware order lives here)
-    │   ├── config/env.js                  The only file that reads .env
-    │   ├── routes/                        Maps URLs to controllers
-    │   │   ├── paymentRoutes.js
-    │   │   └── transactionRoutes.js
-    │   ├── middleware/
-    │   │   ├── validate.js                Input validation and sanitising
-    │   │   ├── securityHeaders.js         helmet / CSP, no-store
-    │   │   ├── corsPolicy.js              CORS allow list
-    │   │   ├── rateLimiters.js            Request limits
-    │   │   └── errorHandler.js            404 and central error handling
-    │   ├── controllers/
-    │   │   ├── paymentController.js       Initialise (real); verify (placeholder)
-    │   │   └── transactionController.js   Placeholder
-    │   ├── services/
-    │   │   └── paystackService.js         The only code that talks to Paystack
-    │   ├── utils/
-    │   │   ├── apiResponse.js             Consistent JSON responses
-    │   │   ├── checkoutUrls.js            Callback and cancel URLs
-    │   │   ├── idempotencyStore.js        Duplicate-request protection
-    │   │   ├── redact.js                  Scrubs key-shaped text from logs
-    │   │   └── reference.js               Unique payment references
-    │   └── scripts/
-    │       └── checkPaystack.js           npm run check:paystack
-    ├── frontend/
-    │   ├── index.html                     Customer payment form
-    │   ├── payment-complete.html          Page shown after checkout
-    │   ├── payment-cancelled.html         Page shown after a cancelled checkout
-    │   ├── css/styles.css
-    │   └── js/
-    │       ├── app.js                     Form validation, API call, redirect
-    │       └── complete.js                Shows the reference on both return pages
-    ├── .env                               Your private settings (never committed)
-    ├── .env.example                       Template listing the settings the app needs
-    ├── .gitignore
-    ├── package.json
-    └── README.md
+The webhook can arrive before or after the redirect. Whichever confirms first marks the record paid.
 
 ## Getting started
 
-Requires Node.js 22.13 or newer (developed on Node 24; the built-in `node:sqlite` module needs it) and a free Paystack account with **Test mode** enabled.
+You need Node.js 22.13 or newer (developed on Node 24) and a Paystack account in **Test mode**.
 
-1. Install dependencies:
+```bash
+git clone https://github.com/YOUR-USERNAME/paybridge.git
+cd paybridge
+npm install
+cp .env.example .env      # then set PAYSTACK_SECRET_KEY and DASHBOARD_PASSWORD
+npm run check:paystack    # checks the key without printing it
+npm run dev
+```
 
-       npm install
-
-2. Create your private settings file:
-
-       cp .env.example .env
-
-3. Open `.env` in your editor and set `PAYSTACK_SECRET_KEY` to your Paystack **test** secret key
-   (it starts with `sk_test_`). Do not use quotes. Never share or commit this file.
-
-4. Check the connection to Paystack (prints no secrets):
-
-       npm run check:paystack
-
-   Expected: `Result   : OK - Paystack is reachable and accepted the key.`
-
-5. Start the server:
-
-       npm run dev
-
-6. Open http://localhost:3000 for the payment form.
-
-Scripts: `npm start` (run once), `npm run dev` (restarts on code changes; restart manually after editing `.env`),
-`npm run check:paystack` (connection check).
+Open http://localhost:3000 for the payment form and http://localhost:3000/dashboard.html for the dashboard.
+Restart the server after editing `.env`.
 
 ## Configuration
 
@@ -140,25 +109,25 @@ Settings come from `.env` (see `.env.example`).
 
 ## API
 
-All responses are JSON in one of two shapes:
+Success and error responses share one shape:
 
-    Success: { "success": true,  "message": "...", "data": { } }
-    Error:   { "success": false, "error": { "code": "...", "message": "...", "details": [ ] } }
+```json
+{ "success": true, "message": "...", "data": {} }
+{ "success": false, "error": { "code": "...", "message": "...", "details": [] } }
+```
 
-### Endpoints
+`details` appears on validation errors.
 
-| Method | Path                              | Description                                                                                                  | Status            |
-| ------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------- |
-| GET    | `/api/health`                     | Service status, timestamp and uptime                                                                         | Working           |
-| GET    | `/api/dashboard?status=&search=`  | Totals and the newest 100 transactions. Needs `Authorization: Bearer <DASHBOARD_PASSWORD>` | Working |
-| GET    | `/dashboard.html`                 | Merchant dashboard page | Working |
-| POST   | `/api/payments/initialize`        | Validates the customer's details, creates a Paystack transaction, returns `reference` and `authorizationUrl` | Working           |
-| GET    | `/api/payments/verify/:reference` | Asks Paystack, compares with our record, returns `verified` and `outcome`                                    | Working           |
-| POST   | `/api/webhooks/paystack`          | Paystack events; signature required                                                                          | Working           |
-| GET    | `/api/transactions/:reference`    | Read a stored transaction (needs access control first)                                                       | Placeholder (501) |
-| GET    | `/`                               | Customer payment form                                                                                        | Working           |
-| GET    | `/payment-complete.html`          | Page Paystack sends customers to after checkout. Shows the reference. Does **not** confirm payment           | Working           |
-| GET    | `/payment-cancelled.html`         | Page customers reach if they cancel checkout                                                                 | Working           |
+| Method | Path | Description | Protection |
+| --- | --- | --- | --- |
+| GET | `/api/health` | Status, timestamp and uptime | None |
+| POST | `/api/payments/initialize` | Creates a checkout | Validation, `Idempotency-Key` |
+| GET | `/api/payments/verify/:reference` | Verifies a payment | Known references only |
+| POST | `/api/webhooks/paystack` | Receives Paystack events | HMAC-SHA512 signature |
+| GET | `/api/dashboard` | Totals and transactions | Bearer password |
+| GET | `/api/transactions/:reference` | **Placeholder, returns 501** | Validation only |
+
+Pages served by the same server: `/`, `/payment-complete.html`, `/payment-cancelled.html`, `/dashboard.html`.
 
 ### `POST /api/payments/initialize`
 
@@ -193,6 +162,25 @@ Success (HTTP 201):
 The amount is converted to kobo (the smallest unit Paystack uses; 1 naira = 100 kobo) by the backend.
 The ₦100 to ₦1,000,000 range is PayBridge's own demo limit, not a Paystack rule.
 
+### `GET /api/payments/verify/:reference`
+
+Success (200): `data` holds `reference`, `verified`, `outcome`, `amount` (naira), `currency` and `paidAt`.
+`outcome` is `verified`, `failed`, `abandoned`, `pending`, `reversed` or `unknown`.
+**Only `verified: true` means paid.** A 200 response alone does not.
+
+### `POST /api/webhooks/paystack`
+
+With `PAYSTACK_WEBHOOK_SECRET` set, the `Paystack-Signature` header is required (timestamped, replay
+protected). Without it, the legacy `x-paystack-signature` header is checked using the secret key.
+The signature is computed over the raw request bytes. Only `charge.success` changes a record.
+A valid event returns 200 with `data.result`: `processed`, `already_paid`, `duplicate`, `ignored` or `mismatch`.
+
+### `GET /api/dashboard?status=&search=`
+
+Header: `Authorization: Bearer <DASHBOARD_PASSWORD>`. `status` is `all`, `successful`, `pending`, `failed`
+or `not_completed`; `search` matches name, email or reference. Returns `summary`, `matching`, `limit`,
+up to 100 `transactions` and `generatedAt`. Amounts are in kobo.
+
 ### Error codes
 
 | HTTP          | `error.code`             | Meaning                                                                                              |
@@ -212,19 +200,16 @@ The ₦100 to ₦1,000,000 range is PayBridge's own demo limit, not a Paystack r
 | 502, 503, 504 | `PAYMENT_PROVIDER_ERROR` | Paystack could not be reached or had a problem (customer sees a generic message; details are logged) |
 | 500           | `INTERNAL_ERROR`         | Unexpected server error                                                                              |
 
-## Merchant dashboard
+## Dashboard status groups
 
-Set `DASHBOARD_PASSWORD` in `.env`, restart, and open http://localhost:3000/dashboard.html.
+| Group | Stored statuses |
+| --- | --- |
+| Successful | `paid` |
+| Pending | `initialized`, `pending`, `unknown` |
+| Failed | `failed` |
+| Not completed | `abandoned`, `reversed` |
 
-| Dashboard group | Stored statuses                  |
-| --------------- | -------------------------------- |
-| Successful      | `paid`                           |
-| Pending         | `initialized`, `pending`, `unknown` |
-| Failed          | `failed`                         |
-| Not completed   | `abandoned`, `reversed`          |
-
-Figures are PayBridge's own records, not a live query to Paystack. A checkout the customer closed stays
-Pending until it is verified or a webhook arrives. The password has no attempt limit yet.
+Figures come from PayBridge's own records, not a live query to Paystack.
 
 ## Checkout journeys
 
@@ -248,20 +233,6 @@ details returns `422`. The payment form sends a fresh key for each payment attem
 
 The in-memory store covers concurrent requests; the database (unique `idempotency_key`) covers restarts.
 
-## Testing with Paystack test mode
-
-Use only Paystack's documented test details in Test mode:
-
-- Successful card: `4084 0840 8408 4081`, any future expiry date, CVV `408`
-- Declined card: `4084 0800 0000 5408`, CVV `001`
-- Test mode checkout also offers *Success*, *Bank Authentication* and *Declined* shortcuts
-
-After each test, compare what the customer saw with the status in your Paystack dashboard (Test mode, Transactions).
-Quick checks:
-
-    curl http://localhost:3000/api/health
-    npm run check:paystack
-
 ## Security notes
 
 Full review: `docs/SECURITY.md`. In short:
@@ -277,13 +248,68 @@ Full review: `docs/SECURITY.md`. In short:
 
 ## Testing
 
-    npm test
+### Automated
 
-Runs 137 tests with a fake Paystack and an in-memory database. It never touches your real database or keys.
+```bash
+npm test
+```
+
+137 tests run against a fake Paystack and an in-memory database, so no real keys are needed.
+
+### Manual, with Paystack test cards
+
+| Result | Card number | CVV |
+| --- | --- | --- |
+| Success | `4084 0840 8408 4081` | `408` |
+| Declined | `4084 0800 0000 5408` | `001` |
+
+Use any future expiry date. See [Paystack's test payments guide](https://paystack.com/docs/payments/test-payments/).
+
+### Postman
+
+See [docs/POSTMAN.md](docs/POSTMAN.md).
+
+### Webhooks without a tunnel
+
+With the server running, and using a reference you created:
+
+```bash
+npm run webhook:simulate -- --reference PB-XXXX --amount 1500.50
+```
+
+This is a locally signed, simulated event, not a real payment. To receive real test webhooks, expose the server
+with a tunnel such as cloudflared and set that URL plus `/api/webhooks/paystack` in your Paystack Test settings.
+
+### Sample dashboard data
+
+```bash
+DATABASE_PATH=backend/data/dashboard-demo.db node backend/scripts/seedDemo.js
+DATABASE_PATH=backend/data/dashboard-demo.db npm start
+```
+
+## Project structure
+
+```
+backend/
+  app.js, server.js    Express setup and startup
+  config/              Environment variables (read in one place)
+  routes/  middleware/  controllers/  services/  database/  utils/
+  scripts/             Connection check, webhook simulator, demo data
+  tests/               Automated tests
+frontend/              Pages, CSS and browser JavaScript
+docs/                  Security, database, Postman and screenshots
+```
 
 ## Known limitations
 
-- No login: anyone can start a test payment (rate limited). See `docs/SECURITY.md` for the full list.
-- Rate-limit counters reset on restart; run one server instance.
-- Webhooks cannot reach `localhost` without a tunnel or a deployed address.
-- This is a demonstration project and must not be used to take real payments.
+- Not deployed yet; this README covers local use.
+- No customer login: anyone can start a test payment (rate limited).
+- The dashboard has one shared password and no sessions or audit trail.
+- `GET /api/transactions/:reference` is not implemented.
+- Refunds, reversals and disputes after payment are not tracked.
+- Rate-limit counters and webhook event memory reset on restart; run one server instance.
+- Customer names and emails are stored unencrypted.
+- `node:sqlite` is experimental and prints a warning on start.
+- Webhooks cannot reach `localhost` without a tunnel.
+
+Details: [docs/SECURITY.md](docs/SECURITY.md) and [docs/DATABASE.md](docs/DATABASE.md).
