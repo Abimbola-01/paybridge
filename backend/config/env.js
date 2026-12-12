@@ -41,6 +41,36 @@ function readDatabasePath() {
   return path.resolve(projectRoot, raw || 'backend/data/paybridge.db');
 }
 
+// CORS: which OTHER websites may call this API from a browser. PayBridge's own pages are served by this
+// same server (same origin), so by default NO other origin is allowed. Set CORS_ORIGIN to a comma-separated
+// list of exact origins (for example https://shop.example.com). A wildcard "*" is refused on purpose.
+function readCorsOrigins() {
+  const raw = (process.env.CORS_ORIGIN || '').trim();
+  if (!raw) return [];
+  const origins = raw.split(',').map((o) => o.trim()).filter(Boolean).map((o) => {
+    if (o === '*') throw new Error('CORS_ORIGIN must not be "*". List the exact origins you trust, or leave it empty.');
+    let url;
+    try { url = new URL(o); } catch { throw new Error(`CORS_ORIGIN contains an invalid origin: ${o.slice(0, 60)}`); }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('CORS_ORIGIN entries must start with http:// or https://');
+    return url.origin;
+  });
+  return [...new Set(origins)];
+}
+
+// TRUST_PROXY: how many reverse proxies sit in FRONT of this app (0 = none, the default).
+// It decides where the client's IP address comes from, which rate limiting depends on.
+// Too low  -> every visitor looks like the proxy and shares one limit.
+// Too high -> an attacker can fake X-Forwarded-For to dodge the limit. Behind one tunnel/host proxy use 1.
+function readTrustProxy() {
+  const raw = (process.env.TRUST_PROXY || '').trim();
+  if (!raw) return 0;
+  const hops = Number(raw);
+  if (!Number.isInteger(hops) || hops < 0 || hops > 5) throw new Error('TRUST_PROXY must be a whole number of proxies from 0 to 5.');
+  return hops;
+}
+
+const nodeEnv = (process.env.NODE_ENV || 'development').trim();
+
 const paystack = {
   baseUrl: 'https://api.paystack.co',   // same URL for test and live; the KEY decides the mode
   timeoutMs: 15000,
@@ -70,7 +100,10 @@ Object.defineProperty(dashboard, 'password', {
 export const config = Object.freeze({
   port,
   appBaseUrl: readAppBaseUrl(),
-  corsOrigin: process.env.CORS_ORIGIN || '*', // tightened in Phase 11
+  nodeEnv,
+  isProduction: nodeEnv === 'production',
+  corsOrigins: readCorsOrigins(),
+  trustProxy: readTrustProxy(),
   databasePath: readDatabasePath(),
   paystack: Object.freeze(paystack),
   dashboard: Object.freeze(dashboard),
@@ -103,4 +136,16 @@ export function getWebhookConfig() {
     return { mode: 'none', problem: 'Set PAYSTACK_WEBHOOK_SECRET (recommended) or a valid PAYSTACK_SECRET_KEY so webhooks can be verified.' };
   }
   return { mode: 'legacy', problem: null };
+}
+
+// Problems that make a PRODUCTION start unsafe. Returns a list of plain-English strings (empty = fine).
+// In development these are only warnings, so local work stays easy.
+export function getProductionProblems() {
+  const problems = [];
+  if (!config.appBaseUrl.startsWith('https://')) problems.push('APP_BASE_URL must be an https:// address in production.');
+  if (getPaystackConfigProblem()) problems.push(getPaystackConfigProblem());
+  if (getWebhookConfig().mode !== 'signing_secret') problems.push('Set PAYSTACK_WEBHOOK_SECRET (whsec_...) so webhooks use the newer, replay-protected signature.');
+  if (config.dashboard.password.length < 12) problems.push('Set DASHBOARD_PASSWORD (at least 12 characters, ideally random) in the private environment.');
+  if (config.databasePath === ':memory:') problems.push('DATABASE_PATH must not be :memory: in production.');
+  return problems;
 }

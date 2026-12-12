@@ -247,7 +247,7 @@ test('initialising a payment records the expected amount and currency in our led
   });
   await new Promise((r) => init.listen(0, r));
   useClientForTesting(createPaystackClient({ baseUrl: `http://127.0.0.1:${init.address().port}`, secretKey: FAKE_KEY, allowInsecureHttp: true }));
-  const res = await fetch(`${API}/initialize`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Ada Obi', email: 'ada@example.com', amount: 1500.5 }) });
+  const res = await fetch(`${API}/initialize`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'ledger-test-0001' }, body: JSON.stringify({ name: 'Ada Obi', email: 'ada@example.com', amount: 1500.5 }) });
   const json = await res.json();
   init.close();
   assert.equal(res.status, 201);

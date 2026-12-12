@@ -11,7 +11,11 @@ import { sendError } from '../utils/apiResponse.js';
 export const MIN_AMOUNT_NGN = 100;
 export const MAX_AMOUNT_NGN = 1_000_000;
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Conservative email check: the characters real addresses use, and NOT < > " ( ) , ; : or spaces.
+// (Rejecting markup characters here is a second line of defence; the real XSS defence is escaping on output.)
+const EMAIL_PATTERN = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,}$/;
+// Control characters (NUL, escape codes...) and angle brackets have no place in a person's name.
+const FORBIDDEN_NAME_CHARS = /[\p{Cc}\u2028\u2029<>]/u;
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 // Paystack references: letters, numbers, "-", "." and "=" only. Length limit is ours.
 const REFERENCE_PATTERN = /^[A-Za-z0-9.=-]{1,100}$/;
@@ -38,14 +42,19 @@ export function validateInitializePayment(req, res, next) {
   const errors = [];
 
   // name
-  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  // Tidy first: Unicode-normalise, turn any run of whitespace (including newlines and tabs) into one space.
+  const name = typeof body.name === 'string' ? body.name.normalize('NFC').replace(/\s+/g, ' ').trim() : '';
   if (name.length < 2 || name.length > 100) {
     errors.push({ field: 'name', message: 'name is required and must be 2 to 100 characters' });
+  } else if (FORBIDDEN_NAME_CHARS.test(name)) {
+    errors.push({ field: 'name', message: 'name contains characters that are not allowed' });
   }
 
   // email
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-  if (!email || email.length > 254 || !EMAIL_PATTERN.test(email)) {
+  const [localPart = ''] = email.split('@');
+  if (!email || email.length > 254 || localPart.length > 64 || localPart.startsWith('.') || localPart.endsWith('.')
+    || email.includes('..') || !EMAIL_PATTERN.test(email)) {
     errors.push({ field: 'email', message: 'email is required and must be a valid email address' });
   }
 
@@ -87,12 +96,14 @@ export function validateReferenceParam(req, res, next) {
   return next();
 }
 
-// Reads the optional "Idempotency-Key" header (used to make retries and double-clicks safe).
+// Reads the REQUIRED "Idempotency-Key" header (makes retries and double-clicks safe).
+// Without it, a retried request would silently create a second payment, so we refuse the request instead.
 export function readIdempotencyKey(req, res, next) {
   const raw = req.get('Idempotency-Key');
   if (raw === undefined) {
-    req.idempotencyKey = null;
-    return next();
+    return rejectWith(res, [
+      { field: 'Idempotency-Key', message: 'Idempotency-Key header is required: send a unique 8 to 64 character value (letters, numbers, hyphen or underscore) for each payment attempt' },
+    ]);
   }
   if (!IDEMPOTENCY_KEY_PATTERN.test(raw)) {
     return rejectWith(res, [

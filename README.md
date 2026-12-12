@@ -9,19 +9,23 @@ payments through a payment provider's API. It uses the **Paystack API in test mo
 
 ## Status
 
-**Phase 11 (merchant dashboard) built.** Customers can pay with Paystack test mode, the server verifies
-payments (directly and by signed webhook), transactions are stored in SQLite, and merchants can see them.
+**Phase 12 complete (security and error handling).** Customers pay with Paystack test mode, the server verifies
+payments (directly and by signed webhook), transactions are stored in SQLite, merchants see them on a
+password-protected dashboard, and the whole app has been reviewed and hardened.
+See `docs/SECURITY.md` for findings, fixes, tests and the honest list of remaining limitations.
 
 ### What works today
 - Customer payment form with client-side and server-side validation
-- Payment initialisation, hosted checkout and duplicate-request protection
-- Server-side verification and signature-checked webhooks
-- SQLite transaction storage
-- Password-protected merchant dashboard: totals, successful value, search and status filter
+- Payment initialisation: unique reference, naira converted to kobo, hosted Paystack checkout
+- Server-side verification against Paystack, compared with PayBridge's own record (status, amount, currency, reference)
+- Webhooks with signature verification (`Paystack-Signature`, legacy header fallback), duplicate-safe
+- SQLite storage; a paid record is never changed again
+- Password-protected merchant dashboard: totals, successful value, search and status filter (guesses are rate limited)
+- Duplicate protection (mandatory `Idempotency-Key`), restricted CORS, security headers, rate limits, redacted logs
+- `npm test`: automated tests against a fake Paystack (no real keys needed)
 
 ### Not built yet
-- Security hardening (restricted CORS, rate limiting, security headers)
-- Postman collection, deployment, final QA
+- Postman collection, deployment and final QA are later phases
 
 ## Tech stack
 
@@ -49,13 +53,17 @@ The Paystack secret key is read only by the backend. The frontend never sees it.
 
     paybridge/
     ├── backend/
-    │   ├── server.js                      App entry point
+    │   ├── server.js                      Starts the server, shutdown and crash handling
+    │   ├── app.js                         Builds the Express app (middleware order lives here)
     │   ├── config/env.js                  The only file that reads .env
     │   ├── routes/                        Maps URLs to controllers
     │   │   ├── paymentRoutes.js
     │   │   └── transactionRoutes.js
     │   ├── middleware/
-    │   │   ├── validate.js                Input validation
+    │   │   ├── validate.js                Input validation and sanitising
+    │   │   ├── securityHeaders.js         helmet / CSP, no-store
+    │   │   ├── corsPolicy.js              CORS allow list
+    │   │   ├── rateLimiters.js            Request limits
     │   │   └── errorHandler.js            404 and central error handling
     │   ├── controllers/
     │   │   ├── paymentController.js       Initialise (real); verify (placeholder)
@@ -86,7 +94,7 @@ The Paystack secret key is read only by the backend. The frontend never sees it.
 
 ## Getting started
 
-Requires Node.js 20.11 or newer (developed on Node 24) and a free Paystack account with **Test mode** enabled.
+Requires Node.js 22.13 or newer (developed on Node 24; the built-in `node:sqlite` module needs it) and a free Paystack account with **Test mode** enabled.
 
 1. Install dependencies:
 
@@ -123,8 +131,12 @@ Settings come from `.env` (see `.env.example`).
 | `PAYSTACK_SECRET_KEY` | Yes      | Paystack **test** secret key (`sk_test_...`). Backend only. Live keys are refused.                                                          |
 | `PORT`                | No       | Port the server listens on (default `3000`).                                                                                                |
 | `APP_BASE_URL`        | No       | Public address of this app, used for the checkout return pages. Default `http://localhost:<PORT>`. Set to your https address when deployed. |
-| `CORS_ORIGIN`         | No       | Allowed browser origin (default `*`; will be restricted later).                                                                             |
-| `DASHBOARD_PASSWORD` | For the dashboard | At least 12 characters. Without it the dashboard refuses all requests. |
+| `CORS_ORIGIN`         | No       | Comma-separated exact origins allowed to call the API from a browser. Empty (default) = same-origin only. `*` is refused.                  |
+| `PAYSTACK_WEBHOOK_SECRET` | Recommended | Webhook signing secret (`whsec_...`). Required in production.                                                                           |
+| `DATABASE_PATH`       | No       | SQLite file (default `backend/data/paybridge.db`).                                                                                          |
+| `TRUST_PROXY`         | No       | Number of reverse proxies in front of the app (default `0`; use `1` behind a tunnel or host proxy) so rate limits see real client addresses. |
+| `NODE_ENV`            | No       | `production` makes the server refuse to start with an unsafe setup.                                                                         |
+| `DASHBOARD_PASSWORD`  | For the dashboard | At least 12 characters. Without it the dashboard refuses all requests; in production the server will not start without it. |
 
 ## API
 
@@ -141,8 +153,9 @@ All responses are JSON in one of two shapes:
 | GET    | `/api/dashboard?status=&search=`  | Totals and the newest 100 transactions. Needs `Authorization: Bearer <DASHBOARD_PASSWORD>` | Working |
 | GET    | `/dashboard.html`                 | Merchant dashboard page | Working |
 | POST   | `/api/payments/initialize`        | Validates the customer's details, creates a Paystack transaction, returns `reference` and `authorizationUrl` | Working           |
-| GET    | `/api/payments/verify/:reference` | Verify a payment with Paystack                                                                               | Placeholder (501) |
-| GET    | `/api/transactions/:reference`    | Read a stored transaction                                                                                    | Placeholder (501) |
+| GET    | `/api/payments/verify/:reference` | Asks Paystack, compares with our record, returns `verified` and `outcome`                                    | Working           |
+| POST   | `/api/webhooks/paystack`          | Paystack events; signature required                                                                          | Working           |
+| GET    | `/api/transactions/:reference`    | Read a stored transaction (needs access control first)                                                       | Placeholder (501) |
 | GET    | `/`                               | Customer payment form                                                                                        | Working           |
 | GET    | `/payment-complete.html`          | Page Paystack sends customers to after checkout. Shows the reference. Does **not** confirm payment           | Working           |
 | GET    | `/payment-cancelled.html`         | Page customers reach if they cancel checkout                                                                 | Working           |
@@ -157,12 +170,13 @@ Request body (JSON):
 | `email`  | string | A valid email address                                                                                      |
 | `amount` | number | Naira (not kobo), between 100 and 1,000,000, at most 2 decimal places. Must be a JSON number, not a string |
 
-Optional header: `Idempotency-Key` (8 to 64 characters: letters, numbers, hyphen, underscore).
+**Required header:** `Idempotency-Key` (8 to 64 characters: letters, numbers, hyphen, underscore). Use a new unique value for each payment attempt (for example a UUID). A request without it is refused with `400`.
 
 Example:
 
     curl -X POST http://localhost:3000/api/payments/initialize \
       -H 'Content-Type: application/json' \
+      -H "Idempotency-Key: $(uuidgen)" \
       -d '{"name":"Ada Obi","email":"ada@example.com","amount":1500.50}'
 
 Success (HTTP 201):
@@ -183,9 +197,15 @@ The ₦100 to ₦1,000,000 range is PayBridge's own demo limit, not a Paystack r
 
 | HTTP          | `error.code`             | Meaning                                                                                              |
 | ------------- | ------------------------ | ---------------------------------------------------------------------------------------------------- |
-| 400           | `VALIDATION_ERROR`       | Input failed validation; `details` lists each field                                                  |
+| 400           | `VALIDATION_ERROR`       | Input failed validation, including a missing or malformed `Idempotency-Key`; `details` lists each field                                                  |
 | 400           | `INVALID_JSON`           | Request body is not valid JSON                                                                       |
+| 400           | `BAD_REQUEST`            | Other client mistakes (4xx) such as an unsupported charset                                           |
+| 401           | `INVALID_SIGNATURE`      | Webhook signature missing or wrong                                                                   |
 | 404           | `ROUTE_NOT_FOUND`        | No such route                                                                                        |
+| 404           | `UNKNOWN_REFERENCE`      | PayBridge never created this reference                                                               |
+| 409           | `TRANSACTION_MISMATCH`   | Paystack's details disagree with our record                                                          |
+| 429           | `RATE_LIMITED`           | Too many requests; see the `Retry-After` header                                                      |
+| 503           | `WEBHOOK_NOT_CONFIGURED` | No webhook secret or key available to verify with                                                    |
 | 413           | `PAYLOAD_TOO_LARGE`      | Request body over 10 KB                                                                              |
 | 422           | `IDEMPOTENCY_CONFLICT`   | Same `Idempotency-Key` reused with different details                                                 |
 | 501           | `NOT_IMPLEMENTED`        | Endpoint is a placeholder                                                                            |
@@ -212,21 +232,21 @@ A customer can leave Paystack's checkout in four ways. Only the first two return
 
 | Journey        | What Paystack does                                                                       | What PayBridge shows                                       |
 | -------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Pays           | Redirects to `/payment-complete.html?trxref=...&reference=...`                           | "Awaiting confirmation" (payment not yet verified)         |
+| Pays           | Redirects to `/payment-complete.html?trxref=...&reference=...`                           | Checks with the server, then shows confirmed, failed, pending or unknown         |
 | Cancels        | Redirects to `/payment-cancelled.html?reference=...` (set with `metadata.cancel_action`) | "Cancelled"                                                |
 | Card declined  | Shows the error on Paystack's own page; the customer can retry or cancel                 | Nothing until they return                                  |
 | Closes the tab | Nothing is sent back                                                                     | Nothing. Only Paystack knows the transaction was abandoned |
 
 **A redirect back from Paystack does not prove payment.** Anyone can type the return address into a browser.
-Payments must be verified from the server by asking Paystack, which is the next step in the project.
+PayBridge therefore verifies every payment from the server by asking Paystack.
 
 ## Duplicate protection
 
-Send an `Idempotency-Key` header with `POST /api/payments/initialize`. The same key with the same details
+`POST /api/payments/initialize` requires an `Idempotency-Key` header. The same key with the same details
 returns the same checkout without creating a second Paystack transaction. The same key with different
 details returns `422`. The payment form sends a fresh key for each payment attempt and re-uses it on retries.
 
-The store is in memory (entries expire after 30 minutes and it resets on restart) until the database is added.
+The in-memory store covers concurrent requests; the database (unique `idempotency_key`) covers restarts.
 
 ## Testing with Paystack test mode
 
@@ -244,20 +264,26 @@ Quick checks:
 
 ## Security notes
 
-- The Paystack secret key lives only in `.env`, is read only in `backend/config/env.js`, and is never printed or sent to the browser.
-- `.env` is listed in `.gitignore` and must never be committed.
-- Only test keys are accepted. A `sk_live_` key or a public `pk_` key is refused at startup.
-- The key is hidden from `console.log` and `JSON.stringify`, and a `redact()` helper scrubs key-shaped text from logs.
-- Raw HTTP library errors (which contain request headers) are never logged or returned; they are converted to safe errors.
-- All requests to Paystack use HTTPS, a 15-second timeout, and never follow redirects.
-- Input is validated on the backend even though the form also validates it. The browser is never trusted.
-- The checkout URL is accepted only if it is an `https` address on `paystack.com`, on both the backend and the frontend.
-- Customers see generic payment-provider errors. Detail goes to the server log only.
-- Not yet in place: restricted CORS, rate limiting, security headers, webhook signature verification.
+Full review: `docs/SECURITY.md`. In short:
+
+- Secrets live only in `.env`, are read only in `backend/config/env.js`, and never reach the browser or logs.
+- Only test keys are accepted. `NODE_ENV=production` refuses an unsafe start.
+- The browser is never trusted: input is validated on the server, and payment status comes only from Paystack plus our own record.
+- Webhooks are verified on the raw body with a constant-time compare and a timestamp window; repeats cannot pay twice.
+- CORS is same-origin only unless you list exact origins. Responses carry a strict Content-Security-Policy and other helmet headers; API answers are `no-store`.
+- Rate limits: 120/min API, 10/min initialize, 30/min verify; only rejected webhooks count. The dashboard allows 10 wrong passwords per address per 15 minutes.
+- Logs are scrubbed of keys, emails, tokens and control characters. Customers see generic provider errors.
+- The SQLite file is created readable by its owner only.
+
+## Testing
+
+    npm test
+
+Runs 137 tests with a fake Paystack and an in-memory database. It never touches your real database or keys.
 
 ## Known limitations
 
-- Payments are not verified by the server, so PayBridge cannot yet tell success from failure.
-- No database: references and the duplicate-protection cache are lost on restart.
-- Webhooks cannot reach `localhost`; testing them will need a tunnel or a deployed address.
+- No login: anyone can start a test payment (rate limited). See `docs/SECURITY.md` for the full list.
+- Rate-limit counters reset on restart; run one server instance.
+- Webhooks cannot reach `localhost` without a tunnel or a deployed address.
 - This is a demonstration project and must not be used to take real payments.

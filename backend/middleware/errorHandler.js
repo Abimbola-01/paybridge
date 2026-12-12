@@ -3,7 +3,7 @@
 
 import { sendError } from '../utils/apiResponse.js';
 import { PaystackError } from '../services/paystackService.js';
-import { redact } from '../utils/redact.js';
+import { redact, safeForLog } from '../utils/redact.js';
 import { IdempotencyConflictError } from '../utils/idempotencyStore.js';
 import { UnknownReferenceError, TransactionMismatchError } from '../services/verificationService.js';
 
@@ -11,7 +11,7 @@ export function notFoundHandler(req, res) {
   sendError(res, {
     status: 404,
     code: 'ROUTE_NOT_FOUND',
-    message: `No route for ${req.method} ${req.originalUrl}`,
+    message: 'No such route.',   // deliberately does not echo the requested address back
   });
 }
 
@@ -50,14 +50,21 @@ export function errorHandler(err, req, res, next) {
 
   // Problems talking to Paystack: log the detail privately, tell the customer very little.
   if (err instanceof PaystackError) {
-    const parts = [`[paystack:${err.kind}] ${req.method} ${req.originalUrl} -> ${err.message}`];
+    const parts = [`[paystack:${err.kind}] ${safeForLog(req.method, 10)} ${safeForLog(req.path)} -> ${err.message}`];
     if (err.paystackMessage) parts.push(`Paystack said: ${err.paystackMessage}`);
     if (err.nextStep) parts.push(`Next step: ${err.nextStep}`);
     console.error(redact(parts.join(' | ')));
     return sendError(res, { status: err.clientStatus, code: 'PAYMENT_PROVIDER_ERROR', message: err.publicMessage });
   }
 
+  // Other client mistakes that the body parser detects (unsupported charset or encoding, aborted upload...).
+  // They are the CLIENT's fault, so answer 4xx with a fixed message rather than a 500.
+  const status = err.status;   // body-parser errors use .status (PaystackError's .statusCode is handled above)
+  if (Number.isInteger(status) && status >= 400 && status < 500) {
+    return sendError(res, { status, code: 'BAD_REQUEST', message: 'The request could not be processed.' });
+  }
+
   // Anything else is unexpected. redact() is a safety net so a key can never reach the log.
-  console.error(redact(`[error] ${req.method} ${req.originalUrl}: ${err.stack || err.message}`));
+  console.error(redact(`[error] ${safeForLog(req.method, 10)} ${safeForLog(req.path)}: ${err.stack || err.message}`));
   return sendError(res, { status: 500, code: 'INTERNAL_ERROR', message: 'Internal server error' });
 }

@@ -1,73 +1,40 @@
 // backend/server.js
 // Entry point of the PayBridge backend. Running `npm start` executes this file.
+// The application itself (middleware + routes) is built in app.js.
 
-import express from 'express';
-import cors from 'cors';
-import path from 'node:path';
-import { config, getPaystackConfigProblem, getWebhookConfig } from './config/env.js'; // loads .env; keep it ahead of our other imports
-import paymentRoutes from './routes/paymentRoutes.js';
-import transactionRoutes from './routes/transactionRoutes.js';
-import webhookRoutes from './routes/webhookRoutes.js';
-import dashboardRoutes from './routes/dashboardRoutes.js';
-import { sendSuccess } from './utils/apiResponse.js';
+import { config, getPaystackConfigProblem, getWebhookConfig, getProductionProblems } from './config/env.js'; // loads .env; keep it first
 import { getCallbackUrl } from './utils/checkoutUrls.js';
-import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
+import { redact } from './utils/redact.js';
 
-const app = express();
+// In production, refuse to start with an unsafe configuration. In development, only warn.
+const productionProblems = getProductionProblems();
+if (config.isProduction && productionProblems.length > 0) {
+  console.error('Refusing to start in production:');
+  productionProblems.forEach((p) => console.error(` - ${p}`));
+  process.exit(1);
+}
 
-// 1. Configuration comes from backend/config/env.js (the only file that reads .env).
-const PORT = config.port;
-const FRONTEND_DIR = path.join(import.meta.dirname, '..', 'frontend'); // the folder holding index.html
-
-// 2. Middleware. Order matters: requests pass through these top to bottom.
-app.disable('x-powered-by');                      // don't advertise "Express" in response headers
-
-// Webhooks need the RAW request body to check Paystack's signature, so this route is registered
-// BEFORE express.json() (which would consume the body). It is server-to-server, so no CORS either.
-app.use('/api/webhooks', webhookRoutes);
-
-// The dashboard holds customer data. It is registered BEFORE cors(), so pages on other websites
-// are not allowed to read it. Our own dashboard.html is on the same origin and needs no CORS.
-app.use('/api/dashboard', dashboardRoutes);      // GET / (password required)
-
-app.use(cors({ origin: config.corsOrigin }));     // let a browser on another origin call this API
-app.use(express.json({ limit: '10kb' }));         // parse JSON request bodies into req.body
-
-// 3. Routes.
-app.get('/api/health', (req, res) => {
-  sendSuccess(res, {
-    message: 'PayBridge API is running',
-    data: {
-      status: 'ok',
-      service: 'PayBridge API',
-      timestamp: new Date().toISOString(),
-      uptimeSeconds: Math.round(process.uptime()),
-    },
-  });
+// Last-resort handlers. Reaching these means a bug. Log a REDACTED message and stop, so a supervisor restarts a
+// clean process instead of leaving the app in an unknown state. (Raw crash dumps could contain sensitive text.)
+process.on('unhandledRejection', (reason) => {
+  console.error(redact(`[fatal] unhandled rejection: ${reason instanceof Error ? reason.stack || reason.message : reason}`));
+  process.exit(1);
+});
+process.on('uncaughtException', (err) => {
+  console.error(redact(`[fatal] uncaught exception: ${err.stack || err.message}`));
+  process.exit(1);
 });
 
-app.use('/api/payments', paymentRoutes);          // POST /initialize, GET /verify/:reference
-app.use('/api/transactions', transactionRoutes);  // GET /:reference
+const PORT = config.port;
+// Loaded only now, AFTER the production check above: importing the app opens the database file, and a server
+// that refuses to start should not leave files behind.
+const { createApp } = await import('./app.js');
+const app = createApp();
 
-// 4. Serve the frontend (index.html, css/, js/) from the same server, so the page and the API
-//    share one origin. API routes above take priority; this only answers file requests.
-app.use(express.static(FRONTEND_DIR));
-
-// 5. Fallback for any URL that nothing matched, then the central error handler.
-//    (Both live in backend/middleware/errorHandler.js. Order matters: they must come last.)
-app.use(notFoundHandler);
-app.use(errorHandler);
-
-// 6. Start listening.
-//    In Express 5 the callback also receives an error if the server could not start
-//    (for example when the port is already in use), so we check for it first.
-app.listen(PORT, (err) => {
+const server = app.listen(PORT, (err) => {
   if (err) {
-    if (err.code === 'EADDRINUSE') {
-      console.error(`Port ${PORT} is already in use. Stop the other process or set PORT in .env.`);
-    } else {
-      console.error('Server failed to start:', err.message);
-    }
+    if (err.code === 'EADDRINUSE') console.error(`Port ${PORT} is already in use. Stop the other process or set PORT in .env.`);
+    else console.error('Server failed to start:', err.message);
     process.exit(1);
   }
   console.log(`PayBridge API running at http://localhost:${PORT}`);
@@ -78,7 +45,26 @@ app.listen(PORT, (err) => {
   console.log(webhook.mode === 'signing_secret' ? 'Webhooks:               verifying Paystack-Signature (signing secret)'
     : webhook.mode === 'legacy' ? 'Webhooks:               verifying X-Paystack-Signature (deprecated: add PAYSTACK_WEBHOOK_SECRET)'
       : `Webhooks:               NOT READY - ${webhook.problem}`);
+  console.log(`Checkout returns to:    ${getCallbackUrl()}  (cancel page: ${config.appBaseUrl}/payment-cancelled.html)`);
   console.log(`Dashboard:              http://localhost:${PORT}/dashboard.html`
     + (config.dashboard.password.length >= 12 ? '' : '  (NOT READY - set DASHBOARD_PASSWORD, 12+ characters)'));
-  console.log(`Checkout returns to:    ${getCallbackUrl()}  (cancel page: ${config.appBaseUrl}/payment-cancelled.html)`);
+  console.log(`CORS:                   ${config.corsOrigins.length ? `allowed origins: ${config.corsOrigins.join(', ')}` : 'same-origin only (no other website allowed)'}`);
+  console.log(`Proxies trusted:        ${config.trustProxy}`);
+  if (!config.isProduction && productionProblems.length > 0) {
+    console.log('Not production-ready yet (fine while developing):');
+    productionProblems.forEach((p) => console.log(` - ${p}`));
+  }
 });
+
+// Slow or stalled connections are closed instead of held open forever.
+server.requestTimeout = 30_000;
+server.headersTimeout = 15_000;
+
+// Finish in-flight requests, then exit, when asked to stop (Ctrl+C, or a host redeploying).
+function shutdown(signal) {
+  console.log(`${signal} received: shutting down.`);
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(1), 10_000).unref();   // do not hang forever
+}
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));

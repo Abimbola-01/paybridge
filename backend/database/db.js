@@ -1,7 +1,7 @@
 // backend/database/db.js
 // Opens the SQLite database and makes sure the transactions table exists.
 
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, chmodSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { config } from '../config/env.js';
@@ -29,9 +29,14 @@ const SCHEMA = `
 `;
 
 export function openDatabase(databasePath = config.databasePath) {
-  if (databasePath !== ':memory:') mkdirSync(path.dirname(databasePath), { recursive: true });
+  if (databasePath !== ':memory:') mkdirSync(path.dirname(databasePath), { recursive: true, mode: 0o700 });
   // timeout: wait up to 5 seconds if another program has the file locked, then throw
   const db = new DatabaseSync(databasePath, { timeout: 5000 });
   db.exec(SCHEMA);
+  // The file holds customer names and emails: make it readable by the owner only (no effect on Windows).
+  if (databasePath !== ':memory:') {
+    try { chmodSync(databasePath, 0o600); } catch { /* best effort */ }
+  }
   return db;
 }
+

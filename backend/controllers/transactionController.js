@@ -9,7 +9,6 @@ export function getTransaction(req, res) {
   return sendError(res, {
     status: 501,
     code: 'NOT_IMPLEMENTED',
-    message: 'Transaction lookup is not implemented yet. It will read from the database in Phase 9.',
-    details: { validatedInput: req.validated },
+    message: 'Transaction lookup is not available.',   // no input is echoed back
   });
 }

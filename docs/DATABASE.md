@@ -1,7 +1,7 @@
 # PayBridge database
 
-SQLite, using Node's built-in `node:sqlite` module (release candidate since Node 24.15). No extra dependency.
-File: `backend/data/paybridge.db` (ignored by Git). Override with `DATABASE_PATH`.
+SQLite, using Node's built-in `node:sqlite` module (needs Node 22.13 or newer; Node still labels it experimental). No extra dependency.
+File: `backend/data/paybridge.db` (ignored by Git, created readable by the owner only). Override with `DATABASE_PATH`.
 
 ## Table: transactions
 
@@ -30,5 +30,6 @@ A paid row is never changed again.
 - Webhook event memory is still in RAM. After a restart a repeat is answered `already_paid`.
 - A reversal after `paid` is not recorded.
 - `GET /api/transactions/:reference` is not implemented (it would need access control).
+- Names and emails are stored unencrypted; the file permission (0600) is the only protection. See `docs/SECURITY.md`.
 - Deployment needs a persistent disk, or the database file is lost on redeploy.
 - The dashboard (`GET /api/dashboard`) reads this table behind a password. Totals are computed in SQL, in kobo.

@@ -21,7 +21,7 @@ export function requireDashboardPassword(req, res, next) {
     return sendError(res, {
       status: 503,
       code: 'DASHBOARD_NOT_CONFIGURED',
-      message: `Set DASHBOARD_PASSWORD (at least ${MIN_LENGTH} characters) in .env and restart the server.`,
+      message: 'The dashboard is not available.',   // setup advice is in the server's start-up message, not shown to strangers
     });
   }
 
@@ -31,6 +31,7 @@ export function requireDashboardPassword(req, res, next) {
   // timingSafeEqual takes the same time whether the guess is nearly right or completely wrong.
   // Hashing first gives both sides the same length, which that function requires.
   if (!crypto.timingSafeEqual(hash(supplied), hash(expected))) {
+    console.warn('[dashboard] rejected a request: wrong or missing password');   // the attempt is NOT logged, only the fact
     return sendError(res, { status: 401, code: 'UNAUTHORIZED', message: 'Wrong or missing dashboard password.' });
   }
   return next();

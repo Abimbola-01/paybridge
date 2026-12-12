@@ -5,5 +5,9 @@ node_modules/
 .DS_Store
 *.db
 *.sqlite
+*.db-journal
+*.db-wal
+*.db-shm
+backend/data/
 *.log
 npm-debug.log*
