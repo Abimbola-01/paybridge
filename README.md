@@ -80,7 +80,7 @@ The webhook can arrive before or after the redirect. Whichever confirms first ma
 You need Node.js 22.13 or newer (developed on Node 24) and a Paystack account in **Test mode**.
 
 ```bash
-git clone https://github.com/YOUR-USERNAME/paybridge.git
+git clone https://github.com/Abimbola-01/paybridge.git
 cd paybridge
 npm install
 cp .env.example .env      # then set PAYSTACK_SECRET_KEY and DASHBOARD_PASSWORD
