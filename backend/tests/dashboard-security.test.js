@@ -41,8 +41,8 @@ before(async () => {
   for (const level of ['log', 'warn', 'error']) mock.method(console, level, (...a) => { logs.push(a.map(String).join(' ')); });
   BASE = await startApp({ limiters: noLimits });
 });
-after(() => { servers.forEach((s) => s.close()); mock.restoreAll(); });
-beforeEach(() => { store.clearForTests(); logs.length = 0; });
+after(async () => { servers.forEach((s) => s.close()); mock.restoreAll(); });
+beforeEach(async () => { await store.clearForTests(); logs.length = 0; });
 
 // ---------- password guessing ----------
 
@@ -82,12 +82,12 @@ test('credentials: missing, empty, wrong-scheme, truncated, huge and odd credent
 });
 
 test('credentials: a wrong answer never reveals any customer data or hints', async () => {
-  store.recordInitialized({ reference: 'PB-SECRET-1', amountKobo: 100000, currency: 'NGN', name: 'Private Person', email: 'private@example.com', idempotencyKey: 'key-secret-0001' });
+  await store.recordInitialized({ reference: 'PB-SECRET-1', amountKobo: 100000, currency: 'NGN', name: 'Private Person', email: 'private@example.com', idempotencyKey: 'key-secret-0001' });
   const text = await (await get(BASE, '', 'wrong-password-123')).text();
   for (const s of ['Private Person', 'private@example.com', 'PB-SECRET-1', 'summary', 'transactions']) assert.ok(!text.includes(s), s);
 });
 
-test('configuration: with no usable password configured the dashboard refuses everyone and gives no setup hints', () => {
+test('configuration: with no usable password configured the dashboard refuses everyone and gives no setup hints', async () => {
   const script = `
     const { createApp } = await import('./backend/app.js');
     const s = createApp().listen(0); await new Promise(r => s.on('listening', r));
@@ -111,7 +111,7 @@ test('configuration: with no usable password configured the dashboard refuses ev
   }
 });
 
-test('configuration: production refuses to start without a dashboard password', () => {
+test('configuration: production refuses to start without a dashboard password', async () => {
   const r = spawnSync(process.execPath, ['backend/server.js'], {
     cwd: PROJECT_ROOT, encoding: 'utf8', timeout: 15000,
     env: {
@@ -154,7 +154,7 @@ test('headers: the dashboard data is never cached and its page carries the stric
 // ---------- requests and logs ----------
 
 test('queries: repeated, odd or oversized parameters are 400, never 500, and injection text is only text', async () => {
-  store.recordInitialized({ reference: 'PB-Q-1', amountKobo: 5000, currency: 'NGN', name: 'Ada Obi', email: 'ada@example.com', idempotencyKey: 'key-query-0001' });
+  await store.recordInitialized({ reference: 'PB-Q-1', amountKobo: 5000, currency: 'NGN', name: 'Ada Obi', email: 'ada@example.com', idempotencyKey: 'key-query-0001' });
   for (const q of ['?status=paid', '?status=all&status=failed', '?search=a&search=b', `?search=${'x'.repeat(101)}`, '?status=%00']) {
     const r = await get(BASE, q);
     assert.equal(r.status, 400, q);
@@ -175,7 +175,7 @@ test('queries: repeated, odd or oversized parameters are 400, never 500, and inj
 });
 
 test('logs: failed attempts are logged without the guessed password, and nothing logs customer data or the real password', async () => {
-  store.recordInitialized({ reference: 'PB-LOG-1', amountKobo: 5000, currency: 'NGN', name: 'Log Person', email: 'logme@example.com', idempotencyKey: 'key-log-000001' });
+  await store.recordInitialized({ reference: 'PB-LOG-1', amountKobo: 5000, currency: 'NGN', name: 'Log Person', email: 'logme@example.com', idempotencyKey: 'key-log-000001' });
   await get(BASE, '', 'my-secret-guess-123');
   await get(BASE, '?search=logme@example.com');
   await get(BASE, '?status=bogus');
@@ -189,7 +189,7 @@ test('logs: failed attempts are logged without the guessed password, and nothing
 test('hostile data: markup stored in a record is returned as inert JSON text, not as a page', async () => {
   // Phase 12 validation now blocks this at the form, but older rows (or a future bug) may hold it, so the
   // dashboard must stay safe anyway. We insert it directly, bypassing validation, to prove that.
-  store.recordInitialized({ reference: 'PB-XSS-1', amountKobo: 5000, currency: 'NGN', name: '<img src=x onerror=alert(1)>', email: '"><script>alert(1)</script>@x.co', idempotencyKey: 'key-xss-000001' });
+  await store.recordInitialized({ reference: 'PB-XSS-1', amountKobo: 5000, currency: 'NGN', name: '<img src=x onerror=alert(1)>', email: '"><script>alert(1)</script>@x.co', idempotencyKey: 'key-xss-000001' });
   const r = await get(BASE);
   assert.match(r.headers.get('content-type'), /^application\/json/);
   assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
@@ -197,7 +197,7 @@ test('hostile data: markup stored in a record is returned as inert JSON text, no
   assert.equal(data.transactions[0].name, '<img src=x onerror=alert(1)>', 'stored exactly as given; the browser code must display it as text');
 });
 
-test('front end guard: no browser script writes text as HTML or runs strings as code', () => {
+test('front end guard: no browser script writes text as HTML or runs strings as code', async () => {
   const banned = /\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval|new Function|setTimeout\(\s*['"`]|setInterval\(\s*['"`]|localStorage|sessionStorage)\b|\.html\(/;
   const scripts = fs.readdirSync(path.join(FRONTEND, 'js')).filter((f) => f.endsWith('.js'));
   assert.ok(scripts.includes('dashboard.js') && scripts.length >= 4);
@@ -208,7 +208,7 @@ test('front end guard: no browser script writes text as HTML or runs strings as 
   }
 });
 
-test('front end guard: every page works under the strict policy (no inline scripts, styles, handlers or outside resources)', () => {
+test('front end guard: every page works under the strict policy (no inline scripts, styles, handlers or outside resources)', async () => {
   const pages = fs.readdirSync(FRONTEND).filter((f) => f.endsWith('.html'));
   assert.ok(pages.includes('dashboard.html') && pages.includes('index.html'));
   for (const f of pages) {

@@ -97,6 +97,17 @@ Object.defineProperty(dashboard, 'password', {
   enumerable: false,
 });
 
+// Hosted database (Turso). The token is hidden from console.log like the other secrets.
+const turso = { url: (process.env.TURSO_DATABASE_URL || '').trim() };
+Object.defineProperty(turso, 'authToken', {
+  value: (process.env.TURSO_AUTH_TOKEN || '').trim(),
+  enumerable: false,
+});
+
+// Turso is used only when its address is set AND DATABASE_PATH is empty. So an explicit DATABASE_PATH
+// (the tests' ":memory:", or the demo file) can never reach the real hosted data.
+const useTurso = Boolean(turso.url) && !(process.env.DATABASE_PATH || '').trim();
+
 export const config = Object.freeze({
   port,
   appBaseUrl: readAppBaseUrl(),
@@ -105,6 +116,8 @@ export const config = Object.freeze({
   corsOrigins: readCorsOrigins(),
   trustProxy: readTrustProxy(),
   databasePath: readDatabasePath(),
+  turso: Object.freeze(turso),
+  useTurso,
   paystack: Object.freeze(paystack),
   dashboard: Object.freeze(dashboard),
 });
@@ -147,5 +160,8 @@ export function getProductionProblems() {
   if (getWebhookConfig().mode !== 'signing_secret') problems.push('Set PAYSTACK_WEBHOOK_SECRET (whsec_...) so webhooks use the newer, replay-protected signature.');
   if (config.dashboard.password.length < 12) problems.push('Set DASHBOARD_PASSWORD (at least 12 characters, ideally random) in the private environment.');
   if (config.databasePath === ':memory:') problems.push('DATABASE_PATH must not be :memory: in production.');
+  if (!config.useTurso || !config.turso.authToken) {
+    problems.push('Set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN and leave DATABASE_PATH empty: a local database file is lost when the host restarts.');
+  }
   return problems;
 }

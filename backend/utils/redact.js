@@ -14,7 +14,7 @@ const EMAIL_PATTERN = /[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
 export function redact(text) {
   let out = String(text ?? '');
-  for (const secret of [config.paystack.secretKey, config.paystack.webhookSecret]) {
+  for (const secret of [config.paystack.secretKey, config.paystack.webhookSecret, config.turso.authToken]) {
     if (secret) out = out.split(secret).join('[REDACTED]');
   }
   return out

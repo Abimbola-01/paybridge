@@ -22,33 +22,33 @@ before(async () => {
   await new Promise((r) => server.on('listening', r));
   base = `http://127.0.0.1:${server.address().port}/api/dashboard`;
 });
-after(() => server.close());
-beforeEach(() => store.clearForTests());
+after(async () => server.close());
+beforeEach(async () => await store.clearForTests());
 
 async function get(query = '', password = PASSWORD) {
   const r = await fetch(base + query, { headers: password ? { Authorization: `Bearer ${password}` } : {} });
   return { status: r.status, headers: r.headers, json: await r.json() };
 }
 
-function add(reference, amountKobo, status, name = 'Ada Obi') {
-  store.recordInitialized({ reference, amountKobo, currency: 'NGN', name, email: `${reference.toLowerCase()}@example.com`, idempotencyKey: `key-${reference}` });
-  if (status === 'paid') store.markPaid(reference);
-  else if (status !== 'initialized') store.markChecked(reference, status);
+async function add(reference, amountKobo, status, name = 'Ada Obi') {
+  await store.recordInitialized({ reference, amountKobo, currency: 'NGN', name, email: `${reference.toLowerCase()}@example.com`, idempotencyKey: `key-${reference}` });
+  if (status === 'paid') await store.markPaid(reference);
+  else if (status !== 'initialized') await store.markChecked(reference, status);
 }
 
-function addMix() {
-  add('PB-1', 500000, 'paid');
-  add('PB-2', 150050, 'paid', 'Bola Ade');
-  add('PB-3', 20000, 'initialized');
-  add('PB-4', 30000, 'pending');
-  add('PB-5', 40000, 'unknown');
-  add('PB-6', 99900, 'failed');
-  add('PB-7', 100000, 'abandoned');
-  add('PB-8', 250000, 'reversed');
+async function addMix() {
+  await add('PB-1', 500000, 'paid');
+  await add('PB-2', 150050, 'paid', 'Bola Ade');
+  await add('PB-3', 20000, 'initialized');
+  await add('PB-4', 30000, 'pending');
+  await add('PB-5', 40000, 'unknown');
+  await add('PB-6', 99900, 'failed');
+  await add('PB-7', 100000, 'abandoned');
+  await add('PB-8', 250000, 'reversed');
 }
 
 test('no password or a wrong password gets 401 and no data', async () => {
-  addMix();
+  await addMix();
   for (const password of ['', 'wrong-password-123']) {
     const r = await get('', password);
     assert.equal(r.status, 401);
@@ -63,7 +63,7 @@ test('an empty database gives zeros and an empty list', async () => {
 });
 
 test('totals match the records and only paid money is added up', async () => {
-  addMix();
+  await addMix();
   const r = await get();
   assert.equal(r.headers.get('cache-control'), 'no-store');
   assert.deepEqual(r.json.data.summary, { total: 8, successful: 2, pending: 3, failed: 1, notCompleted: 2, successfulValueKobo: 650050 });
@@ -71,7 +71,7 @@ test('totals match the records and only paid money is added up', async () => {
 });
 
 test('each filter returns only its group, and the summary stays the same', async () => {
-  addMix();
+  await addMix();
   for (const [status, expected] of [['successful', 2], ['pending', 3], ['failed', 1], ['not_completed', 2]]) {
     const { json } = await get(`?status=${status}`);
     assert.equal(json.data.matching, expected, status);
@@ -81,14 +81,14 @@ test('each filter returns only its group, and the summary stays the same', async
 });
 
 test('search ignores case and combines with the filter', async () => {
-  addMix();
+  await addMix();
   assert.equal((await get('?search=BOLA')).json.data.matching, 1);
   assert.equal((await get('?search=pb-6%40example')).json.data.matching, 1);
   assert.equal((await get('?search=ada&status=successful')).json.data.matching, 1);
 });
 
 test('search text is treated as text, not as SQL or a wildcard', async () => {
-  addMix();
+  await addMix();
   for (const text of ["' OR 1=1 --", '%', '_']) {
     assert.equal((await get(`?search=${encodeURIComponent(text)}`)).json.data.matching, 0, text);
   }
@@ -101,14 +101,14 @@ test('bad query values get 400', async () => {
 });
 
 test('private fields are never sent', async () => {
-  add('PB-9', 100, 'initialized');
+  await add('PB-9', 100, 'initialized');
   const [tx] = (await get()).json.data.transactions;
   assert.equal(tx.idempotencyKey, undefined);
   assert.equal(tx.authorizationUrl, undefined);
 });
 
 test('the list is capped at 100 but the totals count everything', async () => {
-  for (let i = 0; i < 105; i++) add(`PB-${i}`, 100, 'paid');
+  for (let i = 0; i < 105; i++) await add(`PB-${i}`, 100, 'paid');
   const { json } = await get();
   assert.equal(json.data.transactions.length, 100);
   assert.equal(json.data.matching, 105);

@@ -49,10 +49,10 @@ before(async () => {
   await new Promise((r) => server.on('listening', r));
   base = `http://127.0.0.1:${server.address().port}/api`;
 });
-after(() => { server.close(); fakePaystack.close(); mock.restoreAll(); });
-beforeEach(() => {
-  store.setReadOnlyForTests(false);
-  store.clearForTests(); eventStore.clearForTests(); idempotency.clearForTests();
+after(async () => { server.close(); fakePaystack.close(); mock.restoreAll(); });
+beforeEach(async () => {
+  await store.setReadOnlyForTests(false);
+  await store.clearForTests(); eventStore.clearForTests(); idempotency.clearForTests();
   calls = 0; paystackDown = false;
 });
 
@@ -66,7 +66,7 @@ async function initialize(body = details, key = 'test-key-0001') {
   return { status: r.status, json: await r.json() };
 }
 
-test('a record survives closing and reopening a database file', () => {
+test('a record survives closing and reopening a database file', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'paybridge-'));
   const file = join(dir, 'test.db');
   let db = openDatabase(file);
@@ -80,7 +80,7 @@ test('a record survives closing and reopening a database file', () => {
 
 test('initialise saves the customer, amount, status and checkout link', async () => {
   const r = await initialize();
-  const row = store.get(r.json.data.reference);
+  const row = await store.get(r.json.data.reference);
   assert.equal(row.name, 'Ada Obi');
   assert.equal(row.email, 'ada@example.com');
   assert.equal(row.amountKobo, 150050);
@@ -89,10 +89,10 @@ test('initialise saves the customer, amount, status and checkout link', async ()
   assert.ok(row.createdAt && row.updatedAt);
 });
 
-test('a duplicate reference is rejected and the first record is unchanged', () => {
-  store.recordInitialized({ reference: 'PB-DUP', amountKobo: 100, currency: 'NGN' });
-  assert.throws(() => store.recordInitialized({ reference: 'PB-DUP', amountKobo: 999, currency: 'NGN' }), /UNIQUE constraint/);
-  assert.equal(store.get('PB-DUP').amountKobo, 100);
+test('a duplicate reference is rejected and the first record is unchanged', async () => {
+  await store.recordInitialized({ reference: 'PB-DUP', amountKobo: 100, currency: 'NGN' });
+  await assert.rejects(() => store.recordInitialized({ reference: 'PB-DUP', amountKobo: 999, currency: 'NGN' }), /UNIQUE constraint/);
+  assert.equal((await store.get('PB-DUP')).amountKobo, 100);
 });
 
 test('after a restart, the same Idempotency-Key returns the same checkout', async () => {
@@ -118,7 +118,7 @@ test('if Paystack fails, the same key can be retried', async () => {
 });
 
 test('database write failure: safe 500 and Paystack is never called', async () => {
-  store.setReadOnlyForTests(true);
+  await store.setReadOnlyForTests(true);
   const r = await initialize();
   assert.equal(r.status, 500);
   assert.equal(r.json.error.code, 'INTERNAL_ERROR');
@@ -127,15 +127,15 @@ test('database write failure: safe 500 and Paystack is never called', async () =
 });
 
 test('database failure during a webhook: 500, then the retry succeeds', async () => {
-  store.recordInitialized({ reference: 'PB-HOOK', amountKobo: 100, currency: 'NGN' });
+  await store.recordInitialized({ reference: 'PB-HOOK', amountKobo: 100, currency: 'NGN' });
   const body = JSON.stringify({ event: 'charge.success', data: { id: 1, status: 'success', reference: 'PB-HOOK', amount: 100, currency: 'NGN' } });
   const headers = { 'X-Paystack-Signature': crypto.createHmac('sha512', SECRET_KEY).update(body).digest('hex') };
   const send = () => fetch(`${base}/webhooks/paystack`, { method: 'POST', headers, body });
 
-  store.setReadOnlyForTests(true);
+  await store.setReadOnlyForTests(true);
   assert.equal((await send()).status, 500);    // non-200 makes Paystack retry
-  store.setReadOnlyForTests(false);
+  await store.setReadOnlyForTests(false);
   const retry = await send();
   assert.equal((await retry.json()).data.result, 'processed');
-  assert.equal(store.get('PB-HOOK').status, 'paid');
+  assert.equal((await store.get('PB-HOOK')).status, 'paid');
 });

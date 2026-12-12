@@ -38,7 +38,7 @@ PayBridge is a **demo using Paystack test mode**. It is not a Paga integration a
 - `UPDATE ... WHERE status <> 'paid'` makes "mark paid" atomic and single-winner, so webhook retries and verify/webhook races cannot pay twice.
 - Every SQL statement uses `?` placeholders. Callback URLs come from config, never from the `Host` header. Checkout URLs must be https `*.paystack.com`.
 
-## Tests (`npm test`: 137 tests)
+## Tests (`npm test`: 140 tests)
 
 The 93 earlier tests (original suite plus dashboard tests) still pass. `backend/tests/security.test.js` adds 31 and `backend/tests/dashboard-security.test.js` adds 13, run against the real `createApp()` and a fake Paystack:
 

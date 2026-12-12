@@ -74,10 +74,10 @@ before(async () => {
   const passThrough = (req, res, next) => next();
   ({ s: server, base: BASE } = await startApp({ limiters: { api: passThrough, initialize: passThrough, verify: passThrough, webhookFailures: passThrough, dashboardFailures: passThrough } }));
 });
-after(() => { server.close(); fakePaystack.close(); mock.restoreAll(); });
+after(async () => { server.close(); fakePaystack.close(); mock.restoreAll(); });
 
-beforeEach(() => {
-  store.clearForTests();
+beforeEach(async () => {
+  await store.clearForTests();
   eventStore.clearForTests();
   initializeCalls = [];
   verifyCalls = [];
@@ -116,7 +116,7 @@ test('invalid input: a table of bad payloads all get 400 VALIDATION_ERROR and ne
     assert.equal((await r.json()).error.code, 'VALIDATION_ERROR');
   }
   assert.equal(initializeCalls.length, 0, 'Paystack must never be contacted for invalid input');
-  assert.equal(store.get('anything'), null);
+  assert.equal(await store.get('anything'), null);
 });
 
 test('invalid input: names are tidied, unusual but legitimate names still work', async () => {
@@ -187,13 +187,13 @@ test('manipulation: a client cannot choose the reference, status, kobo amount, c
   assert.notEqual(reference, 'PB-ATTACKER-CHOSEN');
   assert.match(reference, /^PB-[A-Z0-9]+-[A-F0-9]{12}$/);
 
-  const rec = store.get(reference);
+  const rec = await store.get(reference);
   assert.equal(rec.status, 'initialized');
   assert.equal(rec.amountKobo, 150050, 'amount comes only from the validated naira value');
   assert.equal(rec.currency, 'NGN');
   assert.equal(rec.paidAt, null);
   assert.equal(rec.flag, null);
-  assert.equal(store.get('PB-ATTACKER-CHOSEN'), null);
+  assert.equal(await store.get('PB-ATTACKER-CHOSEN'), null);
 
   const sent = initializeCalls[0];
   assert.equal(sent.amount, '150050');
@@ -203,18 +203,18 @@ test('manipulation: a client cannot choose the reference, status, kobo amount, c
 });
 
 test('manipulation: query strings, headers and bodies cannot make the verify route report "paid"', async () => {
-  store.recordInitialized({ reference: 'PB-NOTPAID-000000000001', amountKobo: 150050, currency: 'NGN' });
+  await store.recordInitialized({ reference: 'PB-NOTPAID-000000000001', amountKobo: 150050, currency: 'NGN' });
   verifyReply = { status: 'abandoned', reference: 'PB-NOTPAID-000000000001', amount: 150050, currency: 'NGN' };
   const url = `${BASE}/api/payments/verify/PB-NOTPAID-000000000001?status=success&verified=true&amount=150050&paid=true`;
   const r = await fetch(url, { headers: { 'X-Status': 'paid', Cookie: 'paid=true' } });
   const body = await r.json();
   assert.equal(body.data.verified, false);
   assert.equal(body.data.outcome, 'abandoned');
-  assert.equal(store.get('PB-NOTPAID-000000000001').status, 'abandoned');
+  assert.equal((await store.get('PB-NOTPAID-000000000001')).status, 'abandoned');
 
   const r2 = await fetch(url, { method: 'POST', body: JSON.stringify({ status: 'success' }), headers: { 'Content-Type': 'application/json' } });
   assert.equal(r2.status, 404, 'the verify route only answers GET');
-  assert.notEqual(store.get('PB-NOTPAID-000000000001').status, 'paid');
+  assert.notEqual((await store.get('PB-NOTPAID-000000000001')).status, 'paid');
 });
 
 test('manipulation: a reference PayBridge never created is never sent to Paystack', async () => {
@@ -225,13 +225,13 @@ test('manipulation: a reference PayBridge never created is never sent to Paystac
 });
 
 test('manipulation: Paystack saying "success" for a DIFFERENT amount is not accepted', async () => {
-  store.recordInitialized({ reference: 'PB-CHEAP-000000000001', amountKobo: 150050, currency: 'NGN' });
+  await store.recordInitialized({ reference: 'PB-CHEAP-000000000001', amountKobo: 150050, currency: 'NGN' });
   verifyReply = { status: 'success', reference: 'PB-CHEAP-000000000001', amount: 100, currency: 'NGN', paid_at: '2026-12-12T00:00:00Z' };
   const r = await fetch(`${BASE}/api/payments/verify/PB-CHEAP-000000000001`);
   assert.equal(r.status, 409);
   assert.equal((await r.json()).error.code, 'TRANSACTION_MISMATCH');
-  assert.notEqual(store.get('PB-CHEAP-000000000001').status, 'paid');
-  assert.equal(store.get('PB-CHEAP-000000000001').flag, 'mismatch');
+  assert.notEqual((await store.get('PB-CHEAP-000000000001')).status, 'paid');
+  assert.equal((await store.get('PB-CHEAP-000000000001')).flag, 'mismatch');
 });
 
 // =====================================================================
@@ -278,32 +278,32 @@ const sendWebhook = (body, header, base = BASE) => fetch(`${base}/api/webhooks/p
 
 test('duplicates: the same signed webhook sent 6 times at once pays the order exactly ONCE', async () => {
   const REF = 'PB-DUPLICATE-00000000001';
-  store.recordInitialized({ reference: REF, amountKobo: 150050, currency: 'NGN' });
+  await store.recordInitialized({ reference: REF, amountKobo: 150050, currency: 'NGN' });
   const body = webhookBody(REF);
   const replies = await Promise.all(Array.from({ length: 6 }, () => sendWebhook(body, signHeader(body)).then((r) => r.json())));
   const results = replies.map((r) => r.data.result);
   assert.equal(results.filter((x) => x === 'processed').length, 1, `got ${results}`);
   assert.equal(results.filter((x) => x === 'duplicate').length, 5, `got ${results}`);
   assert.ok(replies.every((r) => r.success === true), 'duplicates are acknowledged with 2xx so Paystack stops retrying');
-  assert.equal(store.get(REF).status, 'paid');
-  assert.equal(store.get(REF).paidVia, 'webhook');
+  assert.equal((await store.get(REF)).status, 'paid');
+  assert.equal((await store.get(REF)).paidVia, 'webhook');
 });
 
 test('duplicates: even if webhook memory is lost (restart), the database refuses to pay twice', async () => {
   const REF = 'PB-DUPLICATE-00000000002';
-  store.recordInitialized({ reference: REF, amountKobo: 150050, currency: 'NGN' });
+  await store.recordInitialized({ reference: REF, amountKobo: 150050, currency: 'NGN' });
   const body = webhookBody(REF);
   assert.equal((await (await sendWebhook(body, signHeader(body))).json()).data.result, 'processed');
-  const firstPaidAt = store.get(REF).paidAt;
+  const firstPaidAt = (await store.get(REF)).paidAt;
   eventStore.clearForTests();   // simulates a server restart
   const again = await (await sendWebhook(body, signHeader(body))).json();
   assert.equal(again.data.result, 'already_paid');
-  assert.equal(store.get(REF).paidAt, firstPaidAt, 'a paid record is never rewritten');
+  assert.equal((await store.get(REF)).paidAt, firstPaidAt, 'a paid record is never rewritten');
 });
 
 test('duplicates: a webhook and a verify call racing each other confirm the payment exactly once', async () => {
   const REF = 'PB-RACE-0000000000000001';
-  store.recordInitialized({ reference: REF, amountKobo: 150050, currency: 'NGN' });
+  await store.recordInitialized({ reference: REF, amountKobo: 150050, currency: 'NGN' });
   verifyReply = { status: 'success', reference: REF, amount: 150050, currency: 'NGN', paid_at: '2026-12-12T09:00:00.000Z' };
   const body = webhookBody(REF);
   const [w, v] = await Promise.all([
@@ -312,8 +312,8 @@ test('duplicates: a webhook and a verify call racing each other confirm the paym
   ]);
   assert.equal(v.data.verified, true);
   assert.ok(['processed', 'already_paid'].includes(w.data.result));
-  assert.equal(store.get(REF).status, 'paid');
-  assert.ok(['webhook', 'verify'].includes(store.get(REF).paidVia));
+  assert.equal((await store.get(REF)).status, 'paid');
+  assert.ok(['webhook', 'verify'].includes((await store.get(REF)).paidVia));
 });
 
 // =====================================================================
@@ -322,7 +322,7 @@ test('duplicates: a webhook and a verify call racing each other confirm the paym
 
 test('webhook signatures: forged, tampered, unsigned, wrong-secret and stale requests are ALL refused with 401 and change nothing', async () => {
   const REF = 'PB-FORGED-0000000000001';
-  store.recordInitialized({ reference: REF, amountKobo: 150050, currency: 'NGN' });
+  await store.recordInitialized({ reference: REF, amountKobo: 150050, currency: 'NGN' });
   const body = webhookBody(REF);
   const cases = {
     'no signature header': undefined,
@@ -346,7 +346,7 @@ test('webhook signatures: forged, tampered, unsigned, wrong-secret and stale req
   // a body changed AFTER signing
   const tampered = body.replace('150050', '1');
   assert.equal((await sendWebhook(tampered, signHeader(body))).status, 401);
-  assert.equal(store.get(REF).status, 'initialized', 'no forged webhook may mark anything paid');
+  assert.equal((await store.get(REF)).status, 'initialized', 'no forged webhook may mark anything paid');
 });
 
 test('webhook signatures: the response never reveals WHY a signature failed', async () => {
@@ -380,7 +380,7 @@ function runWithEnv(script, env) {
   return spawnSync(process.execPath, ['--input-type=module', '-e', script], { cwd: PROJECT_ROOT, env: clean, encoding: 'utf8', timeout: 15000 });
 }
 
-test('missing credentials: with no keys at all, payments answer 503 and webhooks are refused (never accepted unverified)', () => {
+test('missing credentials: with no keys at all, payments answer 503 and webhooks are refused (never accepted unverified)', async () => {
   const script = `
     const { createApp } = await import('./backend/app.js');
     const s = createApp().listen(0); await new Promise(r => s.on('listening', r));
@@ -398,7 +398,7 @@ test('missing credentials: with no keys at all, payments answer 503 and webhooks
   assert.equal(out.webhookBody.error.code, 'WEBHOOK_NOT_CONFIGURED');
 });
 
-test('missing credentials: a LIVE key, a public key or a malformed webhook secret are all refused', () => {
+test('missing credentials: a LIVE key, a public key or a malformed webhook secret are all refused', async () => {
   const script = `
     const c = await import('./backend/config/env.js');
     console.log(JSON.stringify({ paystack: c.getPaystackConfigProblem(), webhook: c.getWebhookConfig().mode }));`;
@@ -408,7 +408,7 @@ test('missing credentials: a LIVE key, a public key or a malformed webhook secre
   }
 });
 
-test('missing credentials: production refuses to start unsafe (no https, no keys), with a plain-English reason and no secrets', () => {
+test('missing credentials: production refuses to start unsafe (no https, no keys), with a plain-English reason and no secrets', async () => {
   const r = spawnSync(process.execPath, ['backend/server.js'], {
     cwd: PROJECT_ROOT, encoding: 'utf8', timeout: 15000,
     env: { PATH: process.env.PATH, NODE_ENV: 'production', DATABASE_PATH: ':memory:', PAYSTACK_SECRET_KEY: '', PAYSTACK_WEBHOOK_SECRET: '', PORT: '0' },
@@ -418,7 +418,7 @@ test('missing credentials: production refuses to start unsafe (no https, no keys
   assert.match(r.stderr, /APP_BASE_URL must be an https/);
 });
 
-test('misconfiguration: CORS_ORIGIN="*" and a bad TRUST_PROXY stop the app at startup', () => {
+test('misconfiguration: CORS_ORIGIN="*" and a bad TRUST_PROXY stop the app at startup', async () => {
   for (const env of [{ CORS_ORIGIN: '*' }, { CORS_ORIGIN: 'ftp://x.example' }, { TRUST_PROXY: 'true' }, { TRUST_PROXY: '99' }]) {
     const r = runWithEnv("await import('./backend/config/env.js');", env);
     assert.notEqual(r.status, 0, JSON.stringify(env));
@@ -496,13 +496,13 @@ test('rate limits: verify allows 30 a minute and one client cannot use up the li
 // 7. Logs never contain secrets or personal data
 // =====================================================================
 
-test('logs: redact() removes keys, bearer tokens, authorization codes and email addresses', () => {
+test('logs: redact() removes keys, bearer tokens, authorization codes and email addresses', async () => {
   const dirty = `key ${SECRET_KEY} whsec ${SIGNING_SECRET} Authorization: Bearer abc.DEF-123 AUTH_k3jh45 mail ada.obi+x@example.co.uk sk_live_ZZZZ1234`;
   const clean = redact(dirty);
   for (const s of [SECRET_KEY, SIGNING_SECRET, 'abc.DEF-123', 'AUTH_k3jh45', 'ada.obi', 'example.co.uk', 'sk_live_ZZZZ1234']) assert.ok(!clean.includes(s), s);
 });
 
-test('logs: safeForLog() cannot be used to forge extra log lines', () => {
+test('logs: safeForLog() cannot be used to forge extra log lines', async () => {
   const out = safeForLog('GET /x\n[fatal] fake line\r\n\u001b[31mred');
   assert.ok(!/[\r\n\u001b]/.test(out));
   assert.ok(safeForLog('a'.repeat(5000)).length <= 120);

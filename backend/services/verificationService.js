@@ -45,8 +45,8 @@ const STATUS_TO_OUTCOME = {
   reversed: 'reversed',
 };
 
-function toResult(reference, outcome) {
-  const record = store.get(reference);
+async function toResult(reference, outcome) {
+  const record = await store.get(reference);
   return {
     reference,
     verified: outcome === 'verified',
@@ -74,7 +74,7 @@ export function evaluateTransaction(record, tx) {
 
 export async function verifyByReference(reference) {
   // 1. Only references WE created can be verified. Nothing is sent to Paystack for anything else.
-  const record = store.get(reference);
+  const record = await store.get(reference);
   if (!record) throw new UnknownReferenceError(reference);
 
   // Already confirmed earlier (by this endpoint or by a webhook): answer from our record.
@@ -87,15 +87,15 @@ export async function verifyByReference(reference) {
   // 3 and 4. Compare Paystack's answer with OUR record.
   const { outcome, mismatches } = evaluateTransaction(record, tx);
   if (mismatches.length > 0) {
-    store.flag(reference, 'mismatch');
+    await store.flag(reference, 'mismatch');
     throw new TransactionMismatchError(reference, mismatches);
   }
 
   // 5. Record the result.
   if (outcome === 'verified') {
-    store.markPaid(reference, tx.paidAt, 'verify');
+    await store.markPaid(reference, tx.paidAt, 'verify');
   } else {
-    store.markChecked(reference, outcome);
+    await store.markChecked(reference, outcome);
   }
 
   const gateway = tx.gatewayResponse ? ` (gateway: ${redact(String(tx.gatewayResponse)).slice(0, 80)})` : '';

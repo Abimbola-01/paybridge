@@ -28,7 +28,7 @@ export async function initializePayment(req, res) {
 
     // The in-memory idempotency store forgets on restart, so also check the database.
     if (idempotencyKey) {
-      const saved = findByIdempotencyKey(idempotencyKey);
+      const saved = await findByIdempotencyKey(idempotencyKey);
       if (saved) {
         const samePayment = saved.name === name && saved.email === email
           && saved.amountKobo === amountKobo && saved.currency === currency;
@@ -36,7 +36,7 @@ export async function initializePayment(req, res) {
         if (saved.authorizationUrl) {
           return { reference: saved.reference, authorizationUrl: saved.authorizationUrl };
         }
-        releaseIdempotencyKey(idempotencyKey);   // the earlier attempt never got a checkout link: try again
+        await releaseIdempotencyKey(idempotencyKey);   // the earlier attempt never got a checkout link: try again
       }
     }
 
@@ -44,7 +44,7 @@ export async function initializePayment(req, res) {
     // Save BEFORE calling Paystack. If the database is broken we stop here, so there is never
     // a checkout that PayBridge has no record of.
     // This is also what verification later compares Paystack's answer with.
-    recordInitialized({ reference, amountKobo, currency, name, email, idempotencyKey });
+    await recordInitialized({ reference, amountKobo, currency, name, email, idempotencyKey });
 
     const checkout = await paystack.initializeTransaction({
       email,
@@ -58,7 +58,7 @@ export async function initializePayment(req, res) {
         cancel_action: getCancelUrl(reference),   // where Paystack sends them if they CANCEL (per Paystack's redirect guide)
       },
     });
-    saveCheckoutUrl(checkout.reference, checkout.authorizationUrl);
+    await saveCheckoutUrl(checkout.reference, checkout.authorizationUrl);
     return checkout;
   };
 

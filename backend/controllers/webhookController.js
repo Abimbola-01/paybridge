@@ -15,7 +15,7 @@ import { verifySigningSecretSignature, verifyLegacySignature } from '../utils/we
 import { handlePaystackEvent, safeLabel } from '../services/webhookService.js';
 import { sendSuccess, sendError } from '../utils/apiResponse.js';
 
-export function receivePaystackWebhook(req, res) {
+export async function receivePaystackWebhook(req, res) {
   const webhookConfig = getWebhookConfig();
   if (webhookConfig.mode === 'none') {
     console.error('[webhook] rejected: webhook verification is not configured');
@@ -45,7 +45,7 @@ export function receivePaystackWebhook(req, res) {
   }
 
   // 3. Apply the event. If this throws, the error handler answers 500 and Paystack retries.
-  const outcome = handlePaystackEvent(event);
+  const outcome = await handlePaystackEvent(event);
 
   const where = outcome.reference ? ` ref=${safeLabel(outcome.reference, 100)}` : '';
   const why = outcome.reason ? ` (${outcome.reason})` : outcome.fields ? ` (${outcome.fields.join(', ')})` : '';

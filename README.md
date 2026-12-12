@@ -103,6 +103,8 @@ Settings come from `.env` (see `.env.example`).
 | `CORS_ORIGIN`         | No       | Comma-separated exact origins allowed to call the API from a browser. Empty (default) = same-origin only. `*` is refused.                  |
 | `PAYSTACK_WEBHOOK_SECRET` | Recommended | Webhook signing secret (`whsec_...`). Required in production.                                                                           |
 | `DATABASE_PATH`       | No       | SQLite file (default `backend/data/paybridge.db`).                                                                                          |
+| `TURSO_DATABASE_URL`  | Deployed | Hosted Turso database address. Used only when `DATABASE_PATH` is empty.                                                                     |
+| `TURSO_AUTH_TOKEN`    | Deployed | Token for that database. Keep it private.                                                                                                   |
 | `TRUST_PROXY`         | No       | Number of reverse proxies in front of the app (default `0`; use `1` behind a tunnel or host proxy) so rate limits see real client addresses. |
 | `NODE_ENV`            | No       | `production` makes the server refuse to start with an unsafe setup.                                                                         |
 | `DASHBOARD_PASSWORD`  | For the dashboard | At least 12 characters. Without it the dashboard refuses all requests; in production the server will not start without it. |
@@ -254,7 +256,7 @@ Full review: `docs/SECURITY.md`. In short:
 npm test
 ```
 
-137 tests run against a fake Paystack and an in-memory database, so no real keys are needed.
+140 tests run against a fake Paystack and an in-memory database, so no real keys are needed.
 
 ### Manual, with Paystack test cards
 

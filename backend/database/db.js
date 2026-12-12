@@ -1,9 +1,15 @@
 // backend/database/db.js
-// Opens the SQLite database and makes sure the transactions table exists.
+// Opens the database and makes sure the transactions table exists.
+//
+// Two places the data can live, one set of SQL:
+//   local  : a SQLite file (or :memory: in tests) through Node's built-in node:sqlite
+//   turso  : a hosted Turso database, reached over HTTPS (used when deployed, where local files are lost)
+// connectDatabase() returns the same small ASYNC interface for both: run, get, all, exec.
 
 import { mkdirSync, chmodSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { connect } from '@tursodatabase/serverless';
 import { config } from '../config/env.js';
 
 const SCHEMA = `
@@ -40,3 +46,41 @@ export function openDatabase(databasePath = config.databasePath) {
   return db;
 }
 
+// node:sqlite takes positional values one by one, and named values as a single object.
+const spread = (params) => (Array.isArray(params) ? params : [params]);
+
+function localAdapter(db) {
+  return {
+    run: async (sql, params = []) => db.prepare(sql).run(...spread(params)),
+    get: async (sql, params = []) => db.prepare(sql).get(...spread(params)),
+    all: async (sql, params = []) => db.prepare(sql).all(...spread(params)),
+    exec: async (sql) => db.exec(sql),
+  };
+}
+
+// A new connection object per query. It is cheap (no socket is opened until the query runs), requests do not
+// queue behind each other, and there is no long-lived server stream that could expire while the app is idle.
+function tursoAdapter({ url, authToken }) {
+  const open = () => connect({ url, authToken, defaultQueryTimeout: 10_000 });
+  async function using(work) {
+    const connection = open();
+    try {
+      return await work(connection);
+    } finally {
+      await connection.close().catch(() => { });
+    }
+  }
+  return {
+    run: (sql, params = []) => using((c) => c.run(sql, params)),
+    get: (sql, params = []) => using((c) => c.get(sql, params)),
+    all: (sql, params = []) => using((c) => c.all(sql, params)),
+    exec: (sql) => using((c) => c.exec(sql)),
+  };
+}
+
+export async function connectDatabase() {
+  if (!config.useTurso) return localAdapter(openDatabase());
+  const db = tursoAdapter(config.turso);
+  await db.exec(SCHEMA);   // fails here, at startup, if the address or token is wrong
+  return db;
+}

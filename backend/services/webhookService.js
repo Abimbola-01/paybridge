@@ -27,7 +27,7 @@ export function safeLabel(value, max = 60) {
 //   duplicate     this exact event was handled before
 //   mismatch      Paystack said "success" but reference, currency or amount differ from our record: NOT accepted
 //   ignored       not an event we act on, or not one of our payments
-export function handlePaystackEvent(event) {
+export async function handlePaystackEvent(event) {
   const eventName = event && typeof event.event === 'string' ? event.event : '';
   if (eventName !== 'charge.success') return { result: 'ignored', reason: 'event_type', event: safeLabel(eventName) };
 
@@ -38,7 +38,7 @@ export function handlePaystackEvent(event) {
 
   // Only payments PayBridge started matter. (The same Paystack account may be used by other apps;
   // their events arrive here too, and are acknowledged and ignored.)
-  const record = store.get(data.reference);
+  const record = await store.get(data.reference);
   if (!record) return { result: 'ignored', reason: 'unknown_reference', event: eventName };
 
   // Layer 1: have we handled this exact event? The key is the event type plus Paystack's transaction id.
@@ -50,7 +50,7 @@ export function handlePaystackEvent(event) {
     const { outcome, mismatches } = evaluateTransaction(record, tx);
 
     if (mismatches.length > 0) {
-      store.flag(data.reference, 'mismatch');
+      await store.flag(data.reference, 'mismatch');
       return { result: 'mismatch', reference: data.reference, fields: mismatches, event: eventName };
     }
     if (outcome !== 'verified') {
@@ -58,7 +58,7 @@ export function handlePaystackEvent(event) {
     }
 
     // Layer 2: markPaid only changes anything the first time.
-    const changed = store.markPaid(data.reference, data.paid_at, 'webhook');
+    const changed = await store.markPaid(data.reference, data.paid_at, 'webhook');
     return { result: changed ? 'processed' : 'already_paid', reference: data.reference, event: eventName };
   } catch (err) {
     eventStore.release(eventKey);   // let Paystack's retry try again

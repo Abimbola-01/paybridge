@@ -60,10 +60,10 @@ before(async () => {
   const base = `http://127.0.0.1:${server.address().port}`;
   WEBHOOK_URL = `${base}/api/webhooks/paystack`; API = `${base}/api/payments`;
 });
-after(() => { server.close(); mock.restoreAll(); });
-beforeEach(() => {
-  store.clearForTests(); eventStore.clearForTests(); logs.length = 0;
-  store.recordInitialized({ reference: REF, amountKobo: KOBO, currency: 'NGN' });
+after(async () => { server.close(); mock.restoreAll(); });
+beforeEach(async () => {
+  await store.clearForTests(); eventStore.clearForTests(); logs.length = 0;
+  await store.recordInitialized({ reference: REF, amountKobo: KOBO, currency: 'NGN' });
 });
 
 const send = async (body, headers = {}) => {
@@ -77,12 +77,12 @@ const sendSigned = (body, opts) => send(body, { 'Paystack-Signature': signHeader
 // =====================================================================
 const raw = (s) => Buffer.from(s);
 
-test('signature: a correctly signed body is accepted', () => {
+test('signature: a correctly signed body is accepted', async () => {
   const body = eventBody();
   assert.deepEqual(verifySigningSecretSignature(raw(body), signHeader(body), [SIGNING_SECRET]), { ok: true });
 });
 
-test('signature: a body changed by even one character is rejected', () => {
+test('signature: a body changed by even one character is rejected', async () => {
   const body = eventBody();
   const header = signHeader(body);
   const result = verifySigningSecretSignature(raw(body.replace('150050', '150051')), header, [SIGNING_SECRET]);
@@ -90,12 +90,12 @@ test('signature: a body changed by even one character is rejected', () => {
   assert.equal(result.reason, 'no_matching_signature');
 });
 
-test('signature: signed with the wrong secret is rejected', () => {
+test('signature: signed with the wrong secret is rejected', async () => {
   const body = eventBody();
   assert.equal(verifySigningSecretSignature(raw(body), signHeader(body, { secret: 'whsec_somebodyelse' }), [SIGNING_SECRET]).ok, false);
 });
 
-test('signature: changing the timestamp invalidates the signature (the timestamp is signed)', () => {
+test('signature: changing the timestamp invalidates the signature (the timestamp is signed)', async () => {
   const body = eventBody();
   const t = nowSec();
   const header = signHeader(body, { t });
@@ -103,7 +103,7 @@ test('signature: changing the timestamp invalidates the signature (the timestamp
   assert.equal(verifySigningSecretSignature(raw(body), forged, [SIGNING_SECRET]).ok, false);
 });
 
-test(`signature: timestamps further than ${TOLERANCE_SECONDS}s from now are rejected (replay protection), nearer ones accepted`, () => {
+test(`signature: timestamps further than ${TOLERANCE_SECONDS}s from now are rejected (replay protection), nearer ones accepted`, async () => {
   const body = eventBody();
   const now = nowSec();
   const at = (t) => verifySigningSecretSignature(raw(body), signHeader(body, { t }), [SIGNING_SECRET], now);
@@ -113,7 +113,7 @@ test(`signature: timestamps further than ${TOLERANCE_SECONDS}s from now are reje
   assert.equal(at(now + 299).ok, true);
 });
 
-test('signature: during secret rotation (two v1 entries) either valid one is enough', () => {
+test('signature: during secret rotation (two v1 entries) either valid one is enough', async () => {
   const body = eventBody(); const t = nowSec();
   const oldSecret = 'whsec_OLDSECRET'; const newSecret = SIGNING_SECRET;
   const header = `t=${t},v1=whk_old:${hmac(oldSecret, `${t}.`, body)},v1=whk_new:${hmac(newSecret, `${t}.`, body)}`;
@@ -122,13 +122,13 @@ test('signature: during secret rotation (two v1 entries) either valid one is eno
   assert.equal(verifySigningSecretSignature(raw(body), header, ['whsec_neither']).ok, false);
 });
 
-test('signature: unknown extra fields in the header are ignored', () => {
+test('signature: unknown extra fields in the header are ignored', async () => {
   const body = eventBody(); const t = nowSec();
   const header = `${signHeader(body, { t })},v2=future:abcdef,extra=1`;
   assert.equal(verifySigningSecretSignature(raw(body), header, [SIGNING_SECRET]).ok, true);
 });
 
-test('signature: malformed, missing or odd headers are all rejected without crashing', () => {
+test('signature: malformed, missing or odd headers are all rejected without crashing', async () => {
   const body = eventBody(); const t = nowSec(); const good = hmac(SIGNING_SECRET, `${t}.`, body);
   const cases = {
     missing: undefined, empty: '', garbage: 'hello', 'no t': `v1=k:${good}`, 'no v1': `t=${t}`,
@@ -141,7 +141,7 @@ test('signature: malformed, missing or odd headers are all rejected without cras
   }
 });
 
-test('signature: a body that was parsed and re-serialised no longer matches (why we need the RAW bytes)', () => {
+test('signature: a body that was parsed and re-serialised no longer matches (why we need the RAW bytes)', async () => {
   const original = '{"event":"charge.success","data":{"amount":1.50,"reference":"X"}}';
   const header = signHeader(original);
   const reserialised = JSON.stringify(JSON.parse(original));   // 1.50 becomes 1.5
@@ -150,7 +150,7 @@ test('signature: a body that was parsed and re-serialised no longer matches (why
   assert.equal(verifySigningSecretSignature(raw(reserialised), header, [SIGNING_SECRET]).ok, false);
 });
 
-test('signature: a body that is not a raw Buffer is rejected', () => {
+test('signature: a body that is not a raw Buffer is rejected', async () => {
   const body = eventBody();
   assert.equal(verifySigningSecretSignature(JSON.parse(body), signHeader(body), [SIGNING_SECRET]).reason, 'body_not_raw');
 });
@@ -158,7 +158,7 @@ test('signature: a body that is not a raw Buffer is rejected', () => {
 // =====================================================================
 // 2. Legacy signature function (X-Paystack-Signature, deprecated)
 // =====================================================================
-test('legacy signature: valid accepted; wrong key, tampered body, odd headers rejected', () => {
+test('legacy signature: valid accepted; wrong key, tampered body, odd headers rejected', async () => {
   const body = eventBody(); const good = hmac(SECRET_KEY, body);
   assert.equal(verifyLegacySignature(raw(body), good, SECRET_KEY).ok, true);
   assert.equal(verifyLegacySignature(raw(body), hmac('sk_test_other', body), SECRET_KEY).ok, false);
@@ -173,7 +173,7 @@ test('endpoint: a valid signed charge.success marks the payment paid via the web
   const r = await sendSigned(eventBody());
   assert.equal(r.status, 200);
   assert.equal(r.json.data.result, 'processed');
-  const record = store.get(REF);
+  const record = await store.get(REF);
   assert.equal(record.status, 'paid');
   assert.equal(record.paidVia, 'webhook');
   assert.equal(record.paidAt, '2026-12-09T10:00:00.000Z');
@@ -193,26 +193,26 @@ const mustReject = async (name, makeRequest) => {
   assert.equal(r.status, 401, `${name}: status`);
   assert.equal(r.json.error.code, 'INVALID_SIGNATURE', `${name}: code`);
   assert.equal(r.json.error.message, 'Invalid signature.', `${name}: message reveals nothing`);
-  assert.equal(store.get(REF).status, 'initialized', `${name}: nothing changed`);
+  assert.equal((await store.get(REF)).status, 'initialized', `${name}: nothing changed`);
 };
 
-test('endpoint: rejects a missing signature', () => mustReject('missing', () => send(eventBody())));
-test('endpoint: rejects an empty body that carries a signature made for some OTHER body', () => mustReject('empty body, wrong signature', () => send('', { 'Paystack-Signature': signHeader(eventBody()) })));
-test('endpoint: an empty body with no signature is rejected too', () => mustReject('empty body, no signature', () => send('')));
+test('endpoint: rejects a missing signature', async () => mustReject('missing', () => send(eventBody())));
+test('endpoint: rejects an empty body that carries a signature made for some OTHER body', async () => mustReject('empty body, wrong signature', () => send('', { 'Paystack-Signature': signHeader(eventBody()) })));
+test('endpoint: an empty body with no signature is rejected too', async () => mustReject('empty body, no signature', () => send('')));
 test('endpoint: an empty body that IS validly signed is authentic but not JSON, so it gets 400 (and never crashes)', async () => {
   const r = await send('', { 'Paystack-Signature': signHeader('') });
   assert.equal(r.status, 400);
   assert.equal(r.json.error.code, 'INVALID_JSON');
 });
-test('endpoint: rejects a body tampered after signing', () => mustReject('tampered', async () => {
+test('endpoint: rejects a body tampered after signing', async () => mustReject('tampered', async () => {
   const body = eventBody(); const header = signHeader(body);
   return send(body.replace('"amount":150050', '"amount":1'), { 'Paystack-Signature': header });
 }));
-test('endpoint: rejects a signature made with the wrong secret', () => mustReject('wrong secret', () => { const b = eventBody(); return send(b, { 'Paystack-Signature': signHeader(b, { secret: 'whsec_attacker' }) }); }));
-test('endpoint: rejects a replayed webhook with an old timestamp', () => mustReject('stale', () => { const b = eventBody(); return send(b, { 'Paystack-Signature': signHeader(b, { t: nowSec() - 1000 }) }); }));
-test('endpoint: rejects garbage in the signature header', () => mustReject('garbage', () => send(eventBody(), { 'Paystack-Signature': 'sha512=totally-not-valid' })));
+test('endpoint: rejects a signature made with the wrong secret', async () => mustReject('wrong secret', () => { const b = eventBody(); return send(b, { 'Paystack-Signature': signHeader(b, { secret: 'whsec_attacker' }) }); }));
+test('endpoint: rejects a replayed webhook with an old timestamp', async () => mustReject('stale', () => { const b = eventBody(); return send(b, { 'Paystack-Signature': signHeader(b, { t: nowSec() - 1000 }) }); }));
+test('endpoint: rejects garbage in the signature header', async () => mustReject('garbage', () => send(eventBody(), { 'Paystack-Signature': 'sha512=totally-not-valid' })));
 
-test('endpoint: DOWNGRADE PROTECTION: with a signing secret configured, a valid deprecated X-Paystack-Signature alone is NOT enough', () => mustReject('downgrade', () => {
+test('endpoint: DOWNGRADE PROTECTION: with a signing secret configured, a valid deprecated X-Paystack-Signature alone is NOT enough', async () => mustReject('downgrade', () => {
   const b = eventBody();
   return send(b, { 'X-Paystack-Signature': hmac(SECRET_KEY, b) });
 }));
@@ -243,12 +243,12 @@ test('endpoint: if express.json() ran BEFORE the webhook route, even valid signa
 test('duplicate: the exact same event delivered again is recognised and changes nothing', async () => {
   const body = eventBody();
   const first = await sendSigned(body);
-  const paidAtAfterFirst = store.get(REF).paidAt;
+  const paidAtAfterFirst = (await store.get(REF)).paidAt;
   const second = await sendSigned(body);
   assert.equal(first.json.data.result, 'processed');
   assert.equal(second.status, 200);                       // still 200 so Paystack stops retrying
   assert.equal(second.json.data.result, 'duplicate');
-  assert.equal(store.get(REF).paidAt, paidAtAfterFirst);
+  assert.equal((await store.get(REF)).paidAt, paidAtAfterFirst);
 });
 
 test('duplicate: a Paystack RETRY (new timestamp, new signature, same event) is also a duplicate', async () => {
@@ -263,32 +263,32 @@ test('duplicate: 10 identical events arriving at the same moment are processed e
   const results = await Promise.all(Array.from({ length: 10 }, () => sendSigned(body)));
   const counts = results.reduce((acc, r) => ({ ...acc, [r.json.data.result]: (acc[r.json.data.result] || 0) + 1 }), {});
   assert.deepEqual(counts, { processed: 1, duplicate: 9 });
-  assert.equal(store.get(REF).status, 'paid');
+  assert.equal((await store.get(REF)).status, 'paid');
 });
 
 test('idempotent state: even if the duplicate record is lost (e.g. restart), marking paid again changes nothing', async () => {
   await sendSigned(eventBody());
-  const before = store.get(REF);
+  const before = await store.get(REF);
   eventStore.clearForTests();                              // simulate a restart wiping the event memory
   const again = await sendSigned(eventBody());
   assert.equal(again.json.data.result, 'already_paid');
-  assert.deepEqual(store.get(REF), before);                // identical record: paidAt, paidVia untouched
+  assert.deepEqual(await store.get(REF), before);                // identical record: paidAt, paidVia untouched
 });
 
 test('idempotent state: a different event for an already-paid payment (e.g. a resend with another id) changes nothing', async () => {
   await sendSigned(eventBody());
-  const before = store.get(REF);
+  const before = await store.get(REF);
   const r = await sendSigned(eventBody({}, { id: 999999 }));
   assert.equal(r.json.data.result, 'already_paid');
-  assert.deepEqual(store.get(REF), before);
+  assert.deepEqual(await store.get(REF), before);
 });
 
 test('idempotent state: if the customer verified first, the later webhook is a no-op', async () => {
-  store.markPaid(REF, '2026-12-09T09:59:00.000Z', 'verify');
+  await store.markPaid(REF, '2026-12-09T09:59:00.000Z', 'verify');
   const r = await sendSigned(eventBody());
   assert.equal(r.json.data.result, 'already_paid');
-  assert.equal(store.get(REF).paidVia, 'verify');
-  assert.equal(store.get(REF).paidAt, '2026-12-09T09:59:00.000Z');
+  assert.equal((await store.get(REF)).paidVia, 'verify');
+  assert.equal((await store.get(REF)).paidAt, '2026-12-09T09:59:00.000Z');
 });
 
 // =====================================================================
@@ -298,27 +298,27 @@ test('safety: amount mismatch is flagged, answered 200, and NOT marked paid', as
   const r = await sendSigned(eventBody({}, { amount: 100 },).replace('"amount":150050', '"amount":100'));
   assert.equal(r.status, 200);
   assert.equal(r.json.data.result, 'mismatch');
-  assert.equal(store.get(REF).status, 'initialized');
-  assert.equal(store.get(REF).flag, 'mismatch');
+  assert.equal((await store.get(REF)).status, 'initialized');
+  assert.equal((await store.get(REF)).flag, 'mismatch');
 });
 
 test('safety: currency mismatch is NOT marked paid', async () => {
   const r = await sendSigned(eventBody({}, { currency: 'USD' }));
   assert.equal(r.json.data.result, 'mismatch');
-  assert.notEqual(store.get(REF).status, 'paid');
+  assert.notEqual((await store.get(REF)).status, 'paid');
 });
 
 test('safety: a reference PayBridge never created is acknowledged and ignored (other apps on the same account)', async () => {
   const r = await sendSigned(eventBody({}, { reference: 'SOME-OTHER-APPS-PAYMENT' }));
   assert.equal(r.status, 200);
   assert.equal(r.json.data.result, 'ignored');
-  assert.equal(store.get(REF).status, 'initialized');
+  assert.equal((await store.get(REF)).status, 'initialized');
 });
 
 test('safety: a charge.success whose status is not "success" does not mark paid', async () => {
   const r = await sendSigned(eventBody({}, { status: 'failed' }));
   assert.equal(r.json.data.result, 'ignored');
-  assert.notEqual(store.get(REF).status, 'paid');
+  assert.notEqual((await store.get(REF)).status, 'paid');
 });
 
 test('safety: other event types are acknowledged (200) and ignored', async () => {
@@ -327,7 +327,7 @@ test('safety: other event types are acknowledged (200) and ignored', async () =>
     assert.equal(r.status, 200, event);
     assert.equal(r.json.data.result, 'ignored', event);
   }
-  assert.equal(store.get(REF).status, 'initialized');
+  assert.equal((await store.get(REF)).status, 'initialized');
 });
 
 test('safety: unexpected payload shapes never crash the endpoint', async () => {
@@ -385,7 +385,7 @@ test('logging: the responses never contain secrets or customer data either', asy
   for (const s of [...SENSITIVE, SECRET_KEY, SIGNING_SECRET]) assert.ok(!text.includes(s));
 });
 
-test('config: the signing secret is hidden from console.log and JSON.stringify', () => {
+test('config: the signing secret is hidden from console.log and JSON.stringify', async () => {
   assert.ok(!JSON.stringify(config).includes('whsec_'));
   assert.ok(!util.inspect(config, { depth: 5 }).includes('whsec_'));
 });

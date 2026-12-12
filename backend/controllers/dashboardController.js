@@ -7,10 +7,10 @@ import { sendSuccess } from '../utils/apiResponse.js';
 const LIMIT = 100;
 
 // GET /api/dashboard?status=all&search=
-export function getDashboard(req, res) {
+export async function getDashboard(req, res) {
   const { category, search } = req.validated;
-  const summary = store.getSummary();
-  const { matching, transactions } = store.findTransactions({ category, search, limit: LIMIT });
+  const summary = await store.getSummary();
+  const { matching, transactions } = await store.findTransactions({ category, search, limit: LIMIT });
 
   sendSuccess(res, {
     message: 'Dashboard data',

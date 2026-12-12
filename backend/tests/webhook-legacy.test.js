@@ -29,11 +29,11 @@ before(async () => {
   server = app.listen(0); await new Promise((r) => server.on('listening', r));
   URL_ = `http://127.0.0.1:${server.address().port}/api/webhooks/paystack`;
 });
-after(() => { server.close(); mock.restoreAll(); });
-beforeEach(() => { store.clearForTests(); eventStore.clearForTests(); store.recordInitialized({ reference: REF, amountKobo: KOBO, currency: 'NGN' }); });
+after(async () => { server.close(); mock.restoreAll(); });
+beforeEach(async () => { await store.clearForTests(); eventStore.clearForTests(); await store.recordInitialized({ reference: REF, amountKobo: KOBO, currency: 'NGN' }); });
 const send = async (b, headers) => { const r = await fetch(URL_, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: b }); return { status: r.status, json: await r.json() }; };
 
-test('mode: with no signing secret but a valid test key, PayBridge uses the legacy header', () => {
+test('mode: with no signing secret but a valid test key, PayBridge uses the legacy header', async () => {
   assert.equal(getWebhookConfig().mode, 'legacy');
 });
 
@@ -43,7 +43,7 @@ test('legacy: a correctly signed event is processed, then a repeat is a duplicat
   const second = await send(body, headers);
   assert.equal(first.status, 200); assert.equal(first.json.data.result, 'processed');
   assert.equal(second.json.data.result, 'duplicate');
-  assert.equal(store.get(REF).status, 'paid');
+  assert.equal((await store.get(REF)).status, 'paid');
 });
 
 test('legacy: rejects missing, wrong-key, tampered and malformed signatures and changes nothing', async () => {
@@ -52,7 +52,7 @@ test('legacy: rejects missing, wrong-key, tampered and malformed signatures and 
     { 'X-Paystack-Signature': legacy(body.replace('50000', '1')) },
   ];
   for (const headers of cases) { const r = await send(body, headers); assert.equal(r.status, 401); assert.equal(r.json.error.code, 'INVALID_SIGNATURE'); }
-  assert.equal(store.get(REF).status, 'initialized');
+  assert.equal((await store.get(REF)).status, 'initialized');
 });
 
 test('legacy: the newer Paystack-Signature header alone is not accepted in this mode', async () => {
@@ -66,5 +66,5 @@ test('legacy: amount mismatch is flagged and not marked paid', async () => {
   const b = body.replace('50000', '100');
   const r = await send(b, { 'X-Paystack-Signature': legacy(b) });
   assert.equal(r.json.data.result, 'mismatch');
-  assert.notEqual(store.get(REF).status, 'paid');
+  assert.notEqual((await store.get(REF)).status, 'paid');
 });

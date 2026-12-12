@@ -45,6 +45,7 @@ const server = app.listen(PORT, (err) => {
   console.log(webhook.mode === 'signing_secret' ? 'Webhooks:               verifying Paystack-Signature (signing secret)'
     : webhook.mode === 'legacy' ? 'Webhooks:               verifying X-Paystack-Signature (deprecated: add PAYSTACK_WEBHOOK_SECRET)'
       : `Webhooks:               NOT READY - ${webhook.problem}`);
+  console.log(`Database:               ${config.useTurso ? 'Turso (hosted)' : 'local SQLite file'}`);
   console.log(`Checkout returns to:    ${getCallbackUrl()}  (cancel page: ${config.appBaseUrl}/payment-cancelled.html)`);
   console.log(`Dashboard:              http://localhost:${PORT}/dashboard.html`
     + (config.dashboard.password.length >= 12 ? '' : '  (NOT READY - set DASHBOARD_PASSWORD, 12+ characters)'));

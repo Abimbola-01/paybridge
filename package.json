@@ -7,13 +7,15 @@
     "webhook:simulate": "node backend/scripts/simulateWebhook.js",
     "start": "node backend/server.js",
     "dev": "node --watch backend/server.js",
-    "check:paystack": "node backend/scripts/checkPaystack.js"
+    "check:paystack": "node backend/scripts/checkPaystack.js",
+    "check:database": "node backend/scripts/checkDatabase.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@tursodatabase/serverless": "^1.4.1",
     "axios": "^1.22.0",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",

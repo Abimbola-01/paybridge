@@ -50,11 +50,11 @@ before(async () => {
   API = `http://127.0.0.1:${appServer.address().port}/api/payments`;
 });
 
-after(() => { fakePaystack.close(); appServer.close(); mock.restoreAll(); });
+after(async () => { fakePaystack.close(); appServer.close(); mock.restoreAll(); });
 
-beforeEach(() => {
-  store.clearForTests();
-  store.recordInitialized({ reference: REF, amountKobo: EXPECTED_KOBO, currency: 'NGN' });
+beforeEach(async () => {
+  await store.clearForTests();
+  await store.recordInitialized({ reference: REF, amountKobo: EXPECTED_KOBO, currency: 'NGN' });
   useClientForTesting(createPaystackClient({ baseUrl: paystackUrl, secretKey: FAKE_KEY, timeoutMs: 400, allowInsecureHttp: true }));
   paystackCalls = 0;
   verifyReply = ok200();
@@ -72,7 +72,7 @@ test('a real, matching, successful payment is verified', async () => {
   assert.equal(r.json.data.outcome, 'verified');
   assert.equal(r.json.data.amount, 1500.5);
   assert.equal(r.json.data.currency, 'NGN');
-  assert.equal(store.get(REF).status, 'paid');
+  assert.equal((await store.get(REF)).status, 'paid');
 });
 
 test('a confirmed payment is answered from our record, without asking Paystack again', async () => {
@@ -95,7 +95,7 @@ test('API-level status:true does NOT mean paid: data.status "failed" is rejected
   assert.equal(r.json.success, true);              // the API call worked...
   assert.equal(r.json.data.verified, false);       // ...but the payment did not
   assert.equal(r.json.data.outcome, 'failed');
-  assert.notEqual(store.get(REF).status, 'paid');
+  assert.notEqual((await store.get(REF)).status, 'paid');
 });
 
 for (const [paystackStatus, outcome] of [['abandoned', 'abandoned'], ['ongoing', 'pending'], ['pending', 'pending'], ['processing', 'pending'], ['queued', 'pending'], ['reversed', 'reversed'], ['teleported', 'unknown']]) {
@@ -105,7 +105,7 @@ for (const [paystackStatus, outcome] of [['abandoned', 'abandoned'], ['ongoing',
     assert.equal(r.status, 200);
     assert.equal(r.json.data.verified, false);
     assert.equal(r.json.data.outcome, outcome);
-    assert.notEqual(store.get(REF).status, 'paid');
+    assert.notEqual((await store.get(REF)).status, 'paid');
   });
 }
 
@@ -124,8 +124,8 @@ test('amount mismatch (customer paid LESS) is rejected', async () => {
   assert.equal(r.status, 409);
   assert.equal(r.json.error.code, 'TRANSACTION_MISMATCH');
   assert.deepEqual(r.json.error.details.fields, ['amount']);
-  assert.notEqual(store.get(REF).status, 'paid');
-  assert.equal(store.get(REF).flag, 'mismatch');
+  assert.notEqual((await store.get(REF)).status, 'paid');
+  assert.equal((await store.get(REF)).flag, 'mismatch');
 });
 
 test('amount mismatch (customer paid MORE) is also rejected', async () => {
@@ -183,7 +183,7 @@ test('Paystack says the reference is not found: safe 404, nothing marked paid', 
   const r = await verify();
   assert.equal(r.status, 404);
   assert.equal(r.json.error.code, 'PAYMENT_PROVIDER_ERROR');
-  assert.notEqual(store.get(REF).status, 'paid');
+  assert.notEqual((await store.get(REF)).status, 'paid');
 });
 
 test('wrong API key: customer gets a generic 502 and no key leaks', async () => {
@@ -199,14 +199,14 @@ test('Paystack unreachable: 502, nothing marked paid', async () => {
   useClientForTesting(createPaystackClient({ baseUrl: 'http://127.0.0.1:1', secretKey: FAKE_KEY, timeoutMs: 400, allowInsecureHttp: true }));
   const r = await verify();
   assert.equal(r.status, 502);
-  assert.notEqual(store.get(REF).status, 'paid');
+  assert.notEqual((await store.get(REF)).status, 'paid');
 });
 
 test('a malformed Paystack response is refused, not trusted', async () => {
   verifyReply = { httpStatus: 200, body: { status: true, message: 'ok' } };   // no data object
   const r = await verify();
   assert.equal(r.status, 502);
-  assert.notEqual(store.get(REF).status, 'paid');
+  assert.notEqual((await store.get(REF)).status, 'paid');
 });
 
 // ---------- the browser cannot declare a payment successful ----------
@@ -223,14 +223,14 @@ test('there is no route that accepts a status from the client (POST/PUT/PATCH ar
     const res = await fetch(`${API}/verify/${REF}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'success', verified: true, amount: EXPECTED_KOBO }) });
     assert.equal(res.status, 404);
   }
-  assert.notEqual(store.get(REF).status, 'paid');
+  assert.notEqual((await store.get(REF)).status, 'paid');
 });
 
 test('only a real Paystack "success" can ever mark a payment paid', async () => {
   for (const status of ['failed', 'abandoned', 'pending', 'ongoing', 'reversed']) {
     verifyReply = ok200({ status });
     await verify();
-    assert.notEqual(store.get(REF).status, 'paid', `status ${status} must not mark paid`);
+    assert.notEqual((await store.get(REF)).status, 'paid', `status ${status} must not mark paid`);
   }
 });
 
@@ -251,7 +251,7 @@ test('initialising a payment records the expected amount and currency in our led
   const json = await res.json();
   init.close();
   assert.equal(res.status, 201);
-  const record = store.get(json.data.reference);
+  const record = await store.get(json.data.reference);
   assert.equal(record.amountKobo, 150050);
   assert.equal(record.currency, 'NGN');
   assert.equal(record.status, 'initialized');

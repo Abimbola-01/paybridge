@@ -2,14 +2,15 @@
 // PayBridge's own record of every payment it has STARTED: what we asked Paystack to charge.
 // Verification compares what Paystack says against THIS record, never against anything the browser sends.
 //
-// Records are stored in SQLite, so they survive a server restart. This is the ONLY file with SQL for
+// Records are stored in SQLite (a local file, or Turso when deployed), so they survive a server restart. This is the ONLY file with SQL for
 // transactions. Every value goes in through a ? placeholder, never by joining strings.
+// Every function is ASYNC, because a hosted database answers over the network: callers must use await.
 // Database errors are NOT caught here: they reach the error handler, which answers 500.
 
-import { openDatabase } from '../database/db.js';
+import { connectDatabase } from '../database/db.js';
 import { config } from '../config/env.js';
 
-const db = openDatabase();
+const db = await connectDatabase();
 const now = () => new Date().toISOString();
 
 // How database statuses are grouped on the dashboard. Written once so that the totals and the
@@ -31,35 +32,35 @@ const FILTER = `
       OR instr(lower(coalesce(customer_email, '')), lower(:search)) > 0)`;
 
 const sql = {
-  insert: db.prepare(`
+  insert: `
     INSERT INTO transactions
       (reference, idempotency_key, customer_name, customer_email, amount_kobo, currency, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
-  byReference: db.prepare('SELECT * FROM transactions WHERE reference = ?'),
-  byKey: db.prepare('SELECT * FROM transactions WHERE idempotency_key = ?'),
-  releaseKey: db.prepare('UPDATE transactions SET idempotency_key = NULL, updated_at = ? WHERE idempotency_key = ?'),
-  saveUrl: db.prepare('UPDATE transactions SET authorization_url = ?, updated_at = ? WHERE reference = ?'),
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  byReference: 'SELECT * FROM transactions WHERE reference = ?',
+  byKey: 'SELECT * FROM transactions WHERE idempotency_key = ?',
+  releaseKey: 'UPDATE transactions SET idempotency_key = NULL, updated_at = ? WHERE idempotency_key = ?',
+  saveUrl: 'UPDATE transactions SET authorization_url = ?, updated_at = ? WHERE reference = ?',
   // "status <> 'paid'" in each statement means a confirmed payment is never changed again.
-  markPaid: db.prepare(`
+  markPaid: `
     UPDATE transactions
     SET status = 'paid', paid_at = ?, paid_via = ?, flag = NULL, last_checked_at = ?, updated_at = ?
-    WHERE reference = ? AND status <> 'paid'`),
-  markChecked: db.prepare(`
+    WHERE reference = ? AND status <> 'paid'`,
+  markChecked: `
     UPDATE transactions SET status = ?, last_checked_at = ?, updated_at = ?
-    WHERE reference = ? AND status <> 'paid'`),
-  flag: db.prepare(`
+    WHERE reference = ? AND status <> 'paid'`,
+  flag: `
     UPDATE transactions SET flag = ?, last_checked_at = ?, updated_at = ?
-    WHERE reference = ? AND status <> 'paid'`),
-  summary: db.prepare(`
+    WHERE reference = ? AND status <> 'paid'`,
+  summary: `
     SELECT ${CATEGORY} AS category, COUNT(*) AS count, SUM(amount_kobo) AS amount_kobo
-    FROM transactions GROUP BY category`),
-  countMatching: db.prepare(`SELECT COUNT(*) AS count FROM transactions ${FILTER}`),
-  listMatching: db.prepare(`
+    FROM transactions GROUP BY category`,
+  countMatching: `SELECT COUNT(*) AS count FROM transactions ${FILTER}`,
+  listMatching: `
     SELECT reference, customer_name, customer_email, amount_kobo, currency, status, flag,
            created_at, paid_at, ${CATEGORY} AS category
     FROM transactions ${FILTER}
     ORDER BY created_at DESC, rowid DESC
-    LIMIT :limit`),
+    LIMIT :limit`,
 };
 
 // Database columns use snake_case; the rest of the app uses camelCase.
@@ -84,49 +85,50 @@ function toRecord(row) {
 }
 
 // Throws if the reference (or idempotency key) already exists.
-export function recordInitialized({ reference, amountKobo, currency, name, email, idempotencyKey }) {
+export async function recordInitialized({ reference, amountKobo, currency, name, email, idempotencyKey }) {
   const time = now();
-  sql.insert.run(reference, idempotencyKey ?? null, name ?? null, email ?? null, amountKobo, currency, time, time);
+  await db.run(sql.insert, [reference, idempotencyKey ?? null, name ?? null, email ?? null, amountKobo, currency, time, time]);
 }
 
-export function get(reference) {
-  return toRecord(sql.byReference.get(reference));
+export async function get(reference) {
+  return toRecord(await db.get(sql.byReference, [reference]));
 }
 
-export function findByIdempotencyKey(key) {
-  return toRecord(sql.byKey.get(key));
+export async function findByIdempotencyKey(key) {
+  return toRecord(await db.get(sql.byKey, [key]));
 }
 
-export function releaseIdempotencyKey(key) {
-  sql.releaseKey.run(now(), key);
+export async function releaseIdempotencyKey(key) {
+  await db.run(sql.releaseKey, [now(), key]);
 }
 
-export function saveCheckoutUrl(reference, authorizationUrl) {
-  sql.saveUrl.run(authorizationUrl, now(), reference);
+export async function saveCheckoutUrl(reference, authorizationUrl) {
+  await db.run(sql.saveUrl, [authorizationUrl, now(), reference]);
 }
 
 // IDEMPOTENT: returns true only the FIRST time, false if it was already paid or unknown.
-export function markPaid(reference, paidAt, via = 'verify') {
+export async function markPaid(reference, paidAt, via = 'verify') {
   const time = now();
-  return sql.markPaid.run(paidAt || time, via, time, time, reference).changes === 1;
+  const result = await db.run(sql.markPaid, [paidAt || time, via, time, time, reference]);
+  return result.changes === 1;
 }
 
-export function markChecked(reference, status) {
+export async function markChecked(reference, status) {
   const time = now();
-  sql.markChecked.run(status, time, time, reference);
+  await db.run(sql.markChecked, [status, time, time, reference]);
 }
 
-export function flag(reference, reason) {
+export async function flag(reference, reason) {
   const time = now();
-  sql.flag.run(reason, time, time, reference);
+  await db.run(sql.flag, [reason, time, time, reference]);
 }
 
 // ---------- Read-only queries for the merchant dashboard ----------
 
 // Totals across ALL transactions (search and filters do not change them). Money stays in kobo.
-export function getSummary() {
+export async function getSummary() {
   const summary = { total: 0, successful: 0, pending: 0, failed: 0, notCompleted: 0, successfulValueKobo: 0 };
-  for (const row of sql.summary.all()) {
+  for (const row of await db.all(sql.summary)) {
     const key = row.category === 'not_completed' ? 'notCompleted' : row.category;
     summary[key] = row.count;
     summary.total += row.count;
@@ -137,9 +139,9 @@ export function getSummary() {
 
 // The newest matching transactions. Only the fields the dashboard shows are selected:
 // the idempotency key and checkout link never leave the server.
-export function findTransactions({ category = 'all', search = '', limit = 100 } = {}) {
-  const matching = sql.countMatching.get({ category, search }).count;
-  const transactions = sql.listMatching.all({ category, search, limit }).map((row) => ({
+export async function findTransactions({ category = 'all', search = '', limit = 100 } = {}) {
+  const matching = (await db.get(sql.countMatching, { category, search })).count;
+  const transactions = (await db.all(sql.listMatching, { category, search, limit })).map((row) => ({
     reference: row.reference,
     name: row.customer_name,
     email: row.customer_email,
@@ -161,13 +163,13 @@ function assertTestDatabase() {
   }
 }
 
-export function clearForTests() {
+export async function clearForTests() {
   assertTestDatabase();
-  db.exec('DELETE FROM transactions');
+  await db.exec('DELETE FROM transactions');
 }
 
 // Simulates a database that cannot be written to.
-export function setReadOnlyForTests(readOnly) {
+export async function setReadOnlyForTests(readOnly) {
   assertTestDatabase();
-  db.exec(`PRAGMA query_only = ${readOnly ? 'ON' : 'OFF'}`);
+  await db.exec(`PRAGMA query_only = ${readOnly ? 'ON' : 'OFF'}`);
 }
