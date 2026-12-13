@@ -4,6 +4,8 @@ PayBridge shows how a merchant website takes an online payment through a payment
 payment on the server, send the customer to a hosted checkout, then confirm the result before trusting it.
 It is a learning and portfolio project built on the **Paystack API in test mode**.
 
+**Live demo:** https://paybridge-demo-neyg.onrender.com (test mode; the first load may be slow)
+
 > **This is not a Paga integration.** No real money moves, and it must not be used to take real payments.
 
 ## Screenshots
