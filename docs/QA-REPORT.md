@@ -1,6 +1,6 @@
 # PayBridge QA report (Phase 16)
 
-**Date:** 13 December 2026
+**Date:** 13 December 2026, updated 14 December 2026
 **Verdict:** ready to demonstrate as a Paystack **test-mode** project. It is not production-ready and it is not a Paga integration.
 
 ## Scope and method
@@ -12,6 +12,7 @@
 | Dependency audit | `npm audit`: 0 vulnerabilities (before the Phase 16 fixes, which change no dependencies) | Abimbola |
 | Secret scan | Seven key-shaped strings, all in test files with made-up values; no local `.env` value of 8+ characters in the tracked-file bundle | Abimbola |
 | Code review | Backend, frontend and documentation reviewed from the bundle | AI assistant |
+| Postman collection (Newman, local app, test database) | 31 requests, 65 assertions, 0 failed. A first run had 2 failed assertions in one request: a 404 on verifying the paid reference. Passed with a reference from a new local payment | Abimbola |
 | Live tests E1 to E12 | Run on https://paybridge-demo-neyg.onrender.com; reported as pass | Abimbola |
 
 Automated tests use a fake Paystack and an in-memory local database, so they do not exercise Paystack itself or Turso. The live tests cover that gap. Live results were reported by the tester; logs and screenshots are not attached.
@@ -61,4 +62,3 @@ All three were low severity. None affected whether a payment was accepted.
 - Duplicate webhook delivery on the live service (covered by automated tests only)
 - Webhook retry while the hosted service is asleep
 - Load or performance testing, and external penetration testing
-- Postman collection run during Phase 16
