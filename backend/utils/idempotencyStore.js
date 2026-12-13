@@ -5,8 +5,8 @@
 // Any later request with the SAME key (and the same data) gets the SAME result, without calling
 // Paystack again. Same key with DIFFERENT data is rejected, because that is a mistake or an attack.
 //
-// This store lives in memory, so it resets when the server restarts. Phase 9 (database) is where
-// payment records become permanent. Entries expire after 30 minutes and the store is size-limited.
+// This store lives in memory, so it resets when the server restarts. The database (unique
+// idempotency_key) covers restarts. Entries expire after 30 minutes and the store is size-limited.
 
 const TTL_MS = 30 * 60 * 1000;
 const MAX_ENTRIES = 1000;

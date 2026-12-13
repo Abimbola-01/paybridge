@@ -1,5 +1,5 @@
 // backend/routes/transactionRoutes.js
-// Mounted at /api/transactions in server.js.
+// Mounted at /api/transactions in app.js.
 
 import { Router } from 'express';
 import { validateReferenceParam } from '../middleware/validate.js';

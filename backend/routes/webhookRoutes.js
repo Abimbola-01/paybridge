@@ -1,5 +1,5 @@
 // backend/routes/webhookRoutes.js
-// Mounted at /api/webhooks in server.js, BEFORE express.json().
+// Mounted at /api/webhooks in app.js, BEFORE express.json().
 //
 // express.raw() keeps req.body as the exact bytes Paystack sent (a Buffer). That is required to check
 // the signature. If express.json() ran first it would consume and re-shape the body, and every signature

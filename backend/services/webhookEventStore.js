@@ -6,7 +6,7 @@
 // on request. Paystack's docs say plainly that resending is not idempotent: our handler must cope.
 //
 // In memory for now (lost on restart). That is safe because the payment state change is ALSO idempotent
-// (see transactionStore.markPaid). The database phase makes this permanent.
+// (see transactionStore.markPaid). After a restart, a repeat is answered "already_paid".
 
 const TTL_MS = 7 * 24 * 60 * 60 * 1000;   // longer than Paystack's retry windows
 const MAX_ENTRIES = 10000;

@@ -1,5 +1,5 @@
 // backend/routes/dashboardRoutes.js
-// Mounted at /api/dashboard in server.js. Order: password, then validation, then controller.
+// Mounted at /api/dashboard in app.js. Order: password, then validation, then controller.
 
 import { Router } from 'express';
 import { requireDashboardPassword } from '../middleware/requireDashboardPassword.js';

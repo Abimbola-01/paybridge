@@ -1,6 +1,6 @@
 // backend/controllers/transactionController.js
-// Transactions are PayBridge's OWN records (stored in SQLite in Phase 9). This differs from
-// "verify", which asks Paystack. Placeholder until the database exists.
+// Transactions are PayBridge's OWN records. This differs from "verify", which asks Paystack.
+// Still a placeholder (501): a single-record lookup would need access control first.
 
 import { sendError } from '../utils/apiResponse.js';
 

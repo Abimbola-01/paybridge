@@ -3,7 +3,7 @@
 // The browser sends the header   Authorization: Bearer <password>
 //
 // This is a simple single-password check, suitable for a demo. A real product would have
-// individual user accounts, sessions that expire, and a limit on login attempts.
+// individual user accounts and sessions that expire. (Wrong guesses are limited in rateLimiters.js.)
 
 import crypto from 'node:crypto';
 import { config } from '../config/env.js';

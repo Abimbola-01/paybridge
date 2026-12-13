@@ -1,6 +1,6 @@
 // backend/routes/paymentRoutes.js
 // Routes map "METHOD + URL" to a chain of functions: validation first, then the controller.
-// This router is mounted at /api/payments in server.js.
+// This router is mounted at /api/payments in app.js.
 
 import { Router } from 'express';
 import { validateInitializePayment, validateReferenceParam, readIdempotencyKey } from '../middleware/validate.js';

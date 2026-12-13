@@ -44,7 +44,7 @@ flowchart LR
     B -->|enters card details| C[Paystack hosted checkout]
     E -->|secret key| P[Paystack API]
     P -->|signed webhook| E
-    E --> D[(SQLite)]
+    E --> D[("SQLite (local) or Turso (deployed)")]
     M[Merchant dashboard] -->|Bearer password| E
 ```
 
